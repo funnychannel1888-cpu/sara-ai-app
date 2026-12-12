@@ -1,0 +1,179 @@
+name: SARA AI Build and Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: 'Version name (jaise 9.8)'
+        required: true
+      notes:
+        description: 'Release notes (khali = RELEASE_NOTES.md ya commits)'
+        required: false
+      mandatory:
+        description: 'Zaroori update?'
+        type: boolean
+        default: false
+      publish:
+        description: 'Release publish karo?'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+env:
+  RELEASE_REPO: ${{ vars.RELEASE_REPO || github.repository }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Android SDK packages
+        run: yes | sdkmanager "platforms;android-34" "build-tools;34.0.0" >/dev/null
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Resolve version (versionCode hamesha badhta hai)
+        id: ver
+        env:
+          INPUT_NAME: ${{ inputs.version_name }}
+          EVENT: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN || github.token }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = "workflow_dispatch" ]; then NAME="$INPUT_NAME"; else NAME="${REF_NAME#v}"; fi
+          if ! echo "$NAME" | grep -Eq '^[0-9]+(\.[0-9]+){1,2}$'; then echo "::error::Version name galat: '$NAME' (aise likho 9.8 ya 9.8.1)"; exit 1; fi
+          FILE_CODE=$(grep '^VERSION_CODE=' version.properties | cut -d= -f2)
+          PREV=0
+          PREVJSON=$(gh release download --repo "$RELEASE_REPO" --pattern update.json --output - 2>/dev/null || true)
+          if [ -n "$PREVJSON" ]; then PREV=$(echo "$PREVJSON" | jq -r '.versionCode // 0'); fi
+          CODE=$((PREV + 1))
+          if [ $((FILE_CODE + 1)) -gt "$CODE" ]; then CODE=$((FILE_CODE + 1)); fi   # CI hamesha Termux build se bada code deti hai
+          if [ "$CODE" -le "$PREV" ]; then echo "::error::versionCode ($CODE) pichle release ($PREV) se bada nahi"; exit 1; fi
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "Version $NAME (code $CODE), pichla published code: $PREV"
+
+      - name: Signing key (persistent, GitHub Secrets se)
+        env:
+          KS_B64: ${{ secrets.SARA_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.SARA_KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.SARA_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.SARA_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for v in KS_B64 KS_PASS KS_ALIAS KEY_PASS; do
+            if [ -z "${!v}" ]; then echo "::error::GitHub Secret missing hai ($v). SETUP guide mein Step 3 dekho. Nai key bana kar build NAHI karungi."; exit 1; fi
+          done
+          echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/sara.keystore"
+          echo "SARA_KEYSTORE_FILE=$RUNNER_TEMP/sara.keystore" >> "$GITHUB_ENV"
+
+      - name: Prepare project
+        run: |
+          set -euo pipefail
+          rm -f local.properties
+          sed -i '/aapt2FromMavenOverride/d' gradle.properties || true
+          sed -i "s#__RELEASE_REPO__#${RELEASE_REPO}#" app/src/main/java/com/sara/assistant/Updater.kt
+          grep -n "releases/latest" app/src/main/java/com/sara/assistant/Updater.kt
+
+      - name: Build signed APK
+        env:
+          SARA_KEYSTORE_PASSWORD: ${{ secrets.SARA_KEYSTORE_PASSWORD }}
+          SARA_KEY_ALIAS: ${{ secrets.SARA_KEY_ALIAS }}
+          SARA_KEY_PASSWORD: ${{ secrets.SARA_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          gradle assembleRelease --no-daemon --stacktrace \
+            -Psara.versionCode=${{ steps.ver.outputs.code }} -Psara.versionName=${{ steps.ver.outputs.name }} 2>&1 | tee build.log
+
+      - name: Collect APK, verify signature, package and version
+        id: apk
+        env:
+          NAME: ${{ steps.ver.outputs.name }}
+          CODE: ${{ steps.ver.outputs.code }}
+          EXPECTED_CERT: ${{ vars.EXPECTED_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          SRC=app/build/outputs/apk/release/app-release.apk
+          test -f "$SRC" || { echo "::error::APK nahi bani"; exit 1; }
+          APK="SaraAI-${NAME}.apk"
+          cp "$SRC" "$APK"
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" verify --verbose --print-certs "$APK" | tee sign.txt
+          SIGNER=$(grep -m1 'Signer #1 certificate SHA-256 digest' sign.txt | awk '{print $NF}' | tr 'A-F' 'a-f')
+          test -n "$SIGNER" || { echo "::error::Signature nahi mili"; exit 1; }
+          if [ -n "${EXPECTED_CERT:-}" ]; then
+            EXP=$(echo "$EXPECTED_CERT" | tr -d ':' | tr 'A-F' 'a-f')
+            if [ "$EXP" != "$SIGNER" ]; then echo "::error::Signing key purani app wali nahi hai! ($SIGNER != $EXP). Release roki."; exit 1; fi
+          fi
+          BADGE=$("$BT/aapt2" dump badging "$APK" | head -1)
+          echo "$BADGE"
+          echo "$BADGE" | grep -q "name='com.sara.assistant'" || { echo "::error::Package name galat"; exit 1; }
+          echo "$BADGE" | grep -q "versionCode='${CODE}'" || { echo "::error::versionCode galat"; exit 1; }
+          echo "$BADGE" | grep -q "versionName='${NAME}'" || { echo "::error::versionName galat"; exit 1; }
+          sha256sum "$APK" > "$APK.sha256"
+          cat "$APK.sha256"
+          echo "apk=$APK" >> "$GITHUB_OUTPUT"
+          echo "signer=$SIGNER" >> "$GITHUB_OUTPUT"
+
+      - name: Release notes and update.json
+        env:
+          NAME: ${{ steps.ver.outputs.name }}
+          CODE: ${{ steps.ver.outputs.code }}
+          APK: ${{ steps.apk.outputs.apk }}
+          SIGNER: ${{ steps.apk.outputs.signer }}
+          INPUT_NOTES: ${{ inputs.notes }}
+          MANDATORY: ${{ inputs.mandatory }}
+        run: |
+          set -euo pipefail
+          if [ -n "${INPUT_NOTES:-}" ]; then printf '%s\n' "$INPUT_NOTES" > notes.txt
+          elif [ -s RELEASE_NOTES.md ]; then cp RELEASE_NOTES.md notes.txt
+          else git log -n 10 --pretty='- %s' > notes.txt; fi
+          python3 scripts/make_update_json.py --apk "$APK" --repo "$RELEASE_REPO" --tag "v$NAME" \
+            --version-name "$NAME" --version-code "$CODE" --notes-file notes.txt \
+            --mandatory "${MANDATORY:-false}" --signer "$SIGNER" --out update.json
+          python3 -c "import json;d=json.load(open('update.json'));assert d['apkUrl'].startswith('https://') and len(d['sha256'])==64 and d['versionCode']>0"
+
+      - name: Upload build logs and files
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sara-build-${{ github.run_number }}
+          path: |
+            build.log
+            sign.txt
+            update.json
+            notes.txt
+            SaraAI-*.apk
+            SaraAI-*.sha256
+          if-no-files-found: ignore
+
+      - name: Publish release (APK + update.json + checksum)
+        if: ${{ github.event_name == 'push' || inputs.publish }}
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN || github.token }}
+          NAME: ${{ steps.ver.outputs.name }}
+          APK: ${{ steps.apk.outputs.apk }}
+        run: |
+          set -euo pipefail
+          gh release create "v$NAME" --repo "$RELEASE_REPO" --title "SARA AI v$NAME" \
+            --notes-file notes.txt --target "${{ github.sha }}" \
+            "$APK" "$APK.sha256" update.json
+          echo "Published: https://github.com/$RELEASE_REPO/releases/tag/v$NAME"
