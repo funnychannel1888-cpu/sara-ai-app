@@ -30,7 +30,7 @@ import java.util.concurrent.TimeUnit
  * SARA AI OTA updater.
  *  update.json (HTTPS)  ->  check  ->  download (resume + progress)  ->  verify (size, SHA-256, package, version, signing cert)
  *  ->  PackageInstaller session  ->  Android confirmation screen  ->  real in-place update (data is kept).
- * __RELEASE_REPO__ below is replaced by the GitHub Actions build with "owner/repo" of the public release repository.
+ * The placeholder in DEFAULT_URL is replaced by the GitHub Actions build with "owner/repo" of the public release repository.
  */
 object UpdateConfig {
     const val DEFAULT_URL = "https://github.com/__RELEASE_REPO__/releases/latest/download/update.json"
@@ -68,7 +68,7 @@ object Updater {
     private fun changed() { main.post { try { onChange?.invoke() } catch (_: Throwable) { } } }
 
     fun urlOf(): String = Store.s("updateurl").ifBlank { UpdateConfig.DEFAULT_URL }
-    fun linkReady(): Boolean = !urlOf().contains("__RELEASE_REPO__")
+    fun linkReady(): Boolean = !urlOf().contains("__RELEASE" + "_REPO__")  // do tukde: CI ka sed sirf DEFAULT_URL badle
     fun lastCheck(): Long = Store.s("upd_last", "0").toLongOrNull() ?: 0L
 
     @Suppress("DEPRECATION")

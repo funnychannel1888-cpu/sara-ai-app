@@ -266,7 +266,7 @@ class MainActivity : Activity(), Brain.UI {
     }
 
     override fun onPause() { super.onPause(); App.foreground = false }
-    override fun onResume() { super.onResume(); App.foreground = true; if (Store.b("upd_auto", true)) Updater.check(this, false); if (jOn()) { hd.removeCallbacks(jTick); hd.post(jTick) }; try { WakeWord.revive(this) } catch (_: Throwable) { }; if (cur == "perms" || cur == "settings" || cur == "wa" || cur == "termux" || cur == "unlock" || cur == "set_phone") render(false) }
+    override fun onResume() { super.onResume(); App.foreground = true; if (OverlayService.running) { try { startService(Intent(this, OverlayService::class.java).setAction("stop")) } catch (_: Exception) { } }; if (Store.b("upd_auto", true)) Updater.check(this, false); if (jOn()) { hd.removeCallbacks(jTick); hd.post(jTick) }; try { WakeWord.revive(this) } catch (_: Throwable) { }; if (cur == "perms" || cur == "settings" || cur == "wa" || cur == "termux" || cur == "unlock" || cur == "set_phone") render(false) }
 
     override fun onConfigurationChanged(c: Configuration) { super.onConfigurationChanged(c); render(false) }
 
@@ -386,6 +386,7 @@ class MainActivity : Activity(), Brain.UI {
         jReset()
         val want = if (jOn()) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         if (requestedOrientation != want) requestedOrientation = want
+        jImmersive()
         val v = build()
         val barCol = if (jOn()) 0xFF0B0820.toInt() else if (Th.dark) 0xFF060913.toInt() else 0xFFF3F6FC.toInt()
         window.statusBarColor = barCol
@@ -2557,16 +2558,58 @@ class MainActivity : Activity(), Brain.UI {
     }
 
     // ---------- build ----------
+    // ---------- poori screen (immersive) ----------
+    private fun jImmersive() {
+        try {
+            if (Build.VERSION.SDK_INT >= 28) {
+                val a = window.attributes
+                a.layoutInDisplayCutoutMode = if (jOn()) WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+                window.attributes = a
+            }
+            if (Build.VERSION.SDK_INT >= 30) {
+                val c = window.insetsController ?: return
+                if (jOn()) {
+                    c.hide(android.view.WindowInsets.Type.systemBars())
+                    c.systemBarsBehavior = android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                } else c.show(android.view.WindowInsets.Type.systemBars())
+            } else {
+                @Suppress("DEPRECATION")
+                window.decorView.systemUiVisibility = if (jOn()) (View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_STABLE) else 0
+            }
+        } catch (_: Throwable) { }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) jImmersive()
+    }
+
+    // ---------- Overlay: app peeche, floating icon aage; icon dabao to app wahin se khule ----------
+    private fun startOverlay() {
+        if (!Settings.canDrawOverlays(this)) {
+            toast("Pehle \"doosri apps ke upar dikhao\" ki ijazat do, phir wapas aa kar Overlay dabao")
+            try { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) } catch (e: Exception) { toast("Settings nahi khuli") }
+            return
+        }
+        try { startForegroundService(Intent(this, OverlayService::class.java)) } catch (e: Exception) { toast("Overlay shuru nahi hua: ${e.message}"); return }
+        moveTaskToBack(true)
+    }
+
     private fun jBuild(): View {
         val root = FrameLayout(this).apply {
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
                 intArrayOf(0xFF9B6BF0.toInt(), 0xFF5B3FD0.toInt(), 0xFF3B7BE8.toInt()))
-            fitsSystemWindows = true
+            setOnApplyWindowInsetsListener { v, ins ->
+                var l = 0; var t = 0; var r2 = 0; var b2 = 0
+                if (Build.VERSION.SDK_INT >= 28) { ins.displayCutout?.let { l = it.safeInsetLeft; t = it.safeInsetTop; r2 = it.safeInsetRight; b2 = it.safeInsetBottom } }
+                v.setPadding(l, t, r2, b2)
+                ins
+            }
         }
-        val frame = Frame169(this).apply {
+        val frame = FrameLayout(this).apply {
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
                 intArrayOf(0xFF1A1240.toInt(), 0xFF0F0B2B.toInt(), 0xFF140E36.toInt())).apply {
-                cornerRadius = jp(16f).toFloat(); setStroke(maxOf(1, dp(1)), 0x33FFFFFF)
+                cornerRadius = jp(12f).toFloat(); setStroke(maxOf(1, dp(1)), 0x33FFFFFF)
             }
             outlineProvider = ViewOutlineProvider.BACKGROUND
             clipToOutline = true
@@ -2583,7 +2626,7 @@ class MainActivity : Activity(), Brain.UI {
         }
         inner.put(body, -1, 0, 1f)
         frame.addView(inner, FrameLayout.LayoutParams(-1, -1))
-        root.addView(frame, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+        root.addView(frame, FrameLayout.LayoutParams(-1, -1).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) })
         return root
     }
 
@@ -2618,6 +2661,10 @@ class MainActivity : Activity(), Brain.UI {
         r.put(meter("API keys", jViolet, { jApiV = it }, { jApiBar = it }), jp(66f), -2, r = 4)
         r.put(meter("RAM", jCyan, { jRamV = it }, { jRamBar = it }), jp(56f), -2, r = 4)
         jNet = pill(); r.put(jNet!!, -2, -2, r = 5)
+        r.put(jt("\u2197 Overlay", 8.5f, 0xFFE0DCF5.toInt()).apply {
+            background = jPillBg(); setPadding(jp(6f), jp(3f), jp(6f), jp(3f)); maxLines = 1
+            isClickable = true; setOnClickListener { startOverlay() }
+        }, -2, -2, r = 5)
         r.put(circleIcon("user", 26) { go("profile") }, jp(22f), jp(22f))
         return r
     }
@@ -2939,14 +2986,14 @@ class MainActivity : Activity(), Brain.UI {
     private fun jTileAction(route: String): (() -> Unit)? {
         if (route == "brand") return fun() { ask("Dashboard ka naam (khali = Mehar Jarvis AI)", Store.s("brand")) { Store.put("brand", it.trim()); render(false) } }
         if (route == "diag_run") return fun() { runDiag() }
+        if (route == "overlay_run") return fun() { startOverlay() }
         if (route == "reset") return fun() { confirm("Saari memory, chats aur settings mit jayengi. Pakka?") { Brain.stop(); Store.resetAll(); stack.clear(); cur = "home"; render() } }
         return null
     }
 
     private fun settingsScreen(): View {
-        val sc = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
-        val col = lin().apply { setPadding(dp(8), dp(4), dp(8), dp(14)) }
-        col.put(jt("${brand()} \u2022 Control Center", 9.5f, jMut), b = 6)
+        val col = lin().apply { setPadding(dp(8), dp(2), dp(8), dp(8)) }
+        col.put(jt("${brand()} \u2022 Control Center", 9.5f, jMut), b = 4)
         val tiles = listOf(
             HubTile("chip", "AI Brain & Research", "Keys \u2022 Models", 0xFF3A0D63.toInt(), 0xFF1A0A3A.toInt(), 0xFFC026D3.toInt(), "hub_brain"),
             HubTile("mic", "Voice & Language", "Voice \u2022 Hey Sara", 0xFF0B3A4A.toInt(), 0xFF0A1B3A.toInt(), 0xFF22D3EE.toInt(), "hub_voice"),
@@ -2960,21 +3007,22 @@ class MainActivity : Activity(), Brain.UI {
             HubTile("gear", "About", "Version ${appVersion()}", 0xFF1B1550.toInt(), 0xFF0E0B2E.toInt(), 0xFF8B5CF6.toInt(), "about"),
             HubTile("user", "Brand name", brand(), 0xFF0B3A4A.toInt(), 0xFF0A1B3A.toInt(), 0xFF22D3EE.toInt(), "brand"),
             HubTile("bolt", "Diagnostics", "Asli test", 0xFF4A2A0B.toInt(), 0xFF2A1708.toInt(), 0xFFF59E0B.toInt(), "diag_run"),
-            HubTile("refresh", "Reset", "Sab kuch mitao", 0xFF2A0F6E.toInt(), 0xFF140A40.toInt(), 0xFFA855F7.toInt(), "reset"))
-        var i = 0
-        while (i < tiles.size) {
+            HubTile("refresh", "Reset", "Sab kuch mitao", 0xFF2A0F6E.toInt(), 0xFF140A40.toInt(), 0xFFA855F7.toInt(), "reset"),
+            HubTile("monitor", "Overlay", "Floating icon", 0xFF0B3A4A.toInt(), 0xFF0A1B3A.toInt(), 0xFF22D3EE.toInt(), "overlay_run"))
+        val per = 5
+        val nrows = (tiles.size + per - 1) / per
+        for (ri in 0 until nrows) {
             val row = lin(false)
-            for (k in 0 until 4) {
-                if (i + k >= tiles.size) break
-                val t = tiles[i + k]
-                val click: (() -> Unit)? = jTileAction(t.route)
-                row.put(jTile(t, click), 0, jp(52f), 1f, l = if (k == 0) 0 else 3, r = if (k == 3) 0 else 3)
+            for (k in 0 until per) {
+                val idx = ri * per + k
+                if (idx < tiles.size) {
+                    val t = tiles[idx]
+                    row.put(jTile(t, jTileAction(t.route)), 0, -1, 1f, l = if (k == 0) 0 else 3, r = if (k == per - 1) 0 else 3)
+                } else row.put(View(this), 0, -1, 1f, l = 3)
             }
-            col.put(row, -1, -2, b = 6)
-            i += 4
+            col.put(row, -1, 0, 1f, b = 6)
         }
-        sc.addView(col)
-        return sc
+        return col
     }
 
     // ---------- Voice Assistant page ----------
