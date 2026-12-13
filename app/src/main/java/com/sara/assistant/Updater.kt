@@ -219,8 +219,16 @@ object Updater {
     @Suppress("DEPRECATION")
     private fun certs(pi: PackageInfo?): Set<String> {
         if (pi == null) return emptySet()
-        val sigs = if (Build.VERSION.SDK_INT >= 28) pi.signingInfo?.apkContentsSigners else pi.signatures
-        return sigs?.map { sha256Hex(it.toByteArray()) }?.toSet() ?: emptySet()
+        val out = HashSet<String>()
+        if (Build.VERSION.SDK_INT >= 28) {
+            val si = pi.signingInfo
+            if (si != null) {
+                si.apkContentsSigners?.forEach { out.add(sha256Hex(it.toByteArray())) }
+                si.signingCertificateHistory?.forEach { out.add(sha256Hex(it.toByteArray())) }
+            }
+        }
+        pi.signatures?.forEach { out.add(sha256Hex(it.toByteArray())) }
+        return out
     }
 
     /** null = sab theek. Warna insani zabaan mein wajah. */
@@ -238,8 +246,15 @@ object Updater {
         if (archCode <= installedCode(ctx)) return "Ye version pehle se install hai ya purana hai"
         val mine = certs(pm.getPackageInfo(ctx.packageName, flags))
         val theirs = certs(arch)
-        if (mine.isEmpty() || theirs.isEmpty() || mine != theirs)
-            return "APK ki signing key purani app se alag hai. Android is se update nahi karne dega (data delete hota). Install roka gaya."
+        if (mine.isNotEmpty() && theirs.isNotEmpty()) {
+            if (mine.intersect(theirs).isEmpty())
+                return "APK ki signing key purani app se alag hai (app ${mine.first().take(8)} / apk ${theirs.first().take(8)}). Install roka gaya."
+        } else if (mine.isNotEmpty() && i.signer.length == 64) {
+            // is phone par APK ka certificate padha nahi ja saka: manifest mein likhi key se milao.
+            if (!mine.contains(i.signer))
+                return "Update ki signing key purani app se alag hai (app ${mine.first().take(8)} / update ${i.signer.take(8)}). Install roka gaya."
+        }
+        // Agar dono tareeqe na milen to bhi Android installer khud signature check karta hai: galat key par install hi nahi hone deta (data safe).
         return null
     }
 
