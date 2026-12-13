@@ -114,13 +114,14 @@ jobs:
           cp "$SRC" "$APK"
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           "$BT/apksigner" verify --verbose --print-certs "$APK" | tee sign.txt
-          SIGNER=$(grep -m1 'Signer #1 certificate SHA-256 digest' sign.txt | awk '{print $NF}' | tr 'A-F' 'a-f')
+          SIGNER=$(grep -m1 'certificate SHA-256 digest' sign.txt | awk '{print $NF}' | tr 'A-F' 'a-f' || true)
           test -n "$SIGNER" || { echo "::error::Signature nahi mili"; exit 1; }
           if [ -n "${EXPECTED_CERT:-}" ]; then
             EXP=$(echo "$EXPECTED_CERT" | tr -d ':' | tr 'A-F' 'a-f')
             if [ "$EXP" != "$SIGNER" ]; then echo "::error::Signing key purani app wali nahi hai! ($SIGNER != $EXP). Release roki."; exit 1; fi
           fi
-          BADGE=$("$BT/aapt2" dump badging "$APK" | head -1)
+          "$BT/aapt2" dump badging "$APK" > badging.txt
+          BADGE=$(grep -m1 "^package:" badging.txt || true)
           echo "$BADGE"
           echo "$BADGE" | grep -q "name='com.sara.assistant'" || { echo "::error::Package name galat"; exit 1; }
           echo "$BADGE" | grep -q "versionCode='${CODE}'" || { echo "::error::versionCode galat"; exit 1; }
@@ -156,6 +157,7 @@ jobs:
           path: |
             build.log
             sign.txt
+            badging.txt
             update.json
             notes.txt
             SaraAI-*.apk
