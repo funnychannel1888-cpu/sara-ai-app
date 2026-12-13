@@ -453,7 +453,15 @@ class MainActivity : Activity(), Brain.UI {
         return f
     }
 
-    private fun screen(): View = when (cur) {
+    private var gridMode = false
+    private val jGridPages = setOf("hub_brain", "hub_voice", "voicepage", "hub_conn", "hub_look", "hub_mods", "set_phone", "set_priv", "about")
+
+    private fun screen(): View {
+        gridMode = jOn() && cur in jGridPages
+        try { return screenRaw() } finally { gridMode = false }
+    }
+
+    private fun screenRaw(): View = when (cur) {
         "home" -> home()
         "chat" -> chat()
         "features" -> features()
@@ -480,7 +488,7 @@ class MainActivity : Activity(), Brain.UI {
         "avatar" -> avatarScreen()
         "characters" -> charactersScreen()
         "charedit" -> charEdit()
-        "mood" -> moodScreen()
+        "mood" -> if (jOn()) feelingsPage() else moodScreen()
         "wa" -> waScreen()
         "google" -> googleScreen()
         "hub_brain" -> hubBrain()
@@ -640,6 +648,7 @@ class MainActivity : Activity(), Brain.UI {
 
     // ---------------- generic rows ----------------
     private fun rowsView(rows: List<Row>, header: View? = null, compact: Boolean = false): View {
+        if (gridMode && header == null && rows.size <= 25) return jRowsGrid(rows)
         val sc = ScrollView(this).apply { clipChildren = false; clipToPadding = false }
         val col = lin().apply { setPadding(dp(14), dp(4), dp(14), dp(20)) }
         if (header != null) col.put(header, b = 12)
@@ -1113,6 +1122,7 @@ class MainActivity : Activity(), Brain.UI {
     }
 
     private fun sectionsView(sections: List<Pair<String, List<Row>>>): View {
+        if (gridMode) { val all = ArrayList<Row>(); sections.forEach { all.addAll(it.second) }; if (all.size <= 25) return jRowsGrid(all) }
         // One compact, wrap-content settings column. No weighted-height children or empty cards.
         val scroll = ScrollView(this).apply {
             clipChildren = false
@@ -2625,6 +2635,10 @@ class MainActivity : Activity(), Brain.UI {
             body.put(jPage(), 0, -1, 76f)
         }
         inner.put(body, -1, 0, 1f)
+        if (Store.b("anim", true)) {
+            body.alpha = 0f; body.translationY = jp(8f).toFloat()
+            body.animate().alpha(1f).translationY(0f).setDuration(190).start()
+        }
         frame.addView(inner, FrameLayout.LayoutParams(-1, -1))
         root.addView(frame, FrameLayout.LayoutParams(-1, -1).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) })
         return root
@@ -3008,6 +3022,7 @@ class MainActivity : Activity(), Brain.UI {
             HubTile("user", "Brand name", brand(), 0xFF0B3A4A.toInt(), 0xFF0A1B3A.toInt(), 0xFF22D3EE.toInt(), "brand"),
             HubTile("bolt", "Diagnostics", "Asli test", 0xFF4A2A0B.toInt(), 0xFF2A1708.toInt(), 0xFFF59E0B.toInt(), "diag_run"),
             HubTile("refresh", "Reset", "Sab kuch mitao", 0xFF2A0F6E.toInt(), 0xFF140A40.toInt(), 0xFFA855F7.toInt(), "reset"),
+            HubTile("heart", "Emotions & Mood", "Pyaar \u2022 Naraazgi", 0xFF5E0B3A.toInt(), 0xFF2E0A26.toInt(), 0xFFEC4899.toInt(), "mood"),
             HubTile("monitor", "Overlay", "Floating icon", 0xFF0B3A4A.toInt(), 0xFF0A1B3A.toInt(), 0xFF22D3EE.toInt(), "overlay_run"))
         val per = 5
         val nrows = (tiles.size + per - 1) / per
@@ -3023,6 +3038,127 @@ class MainActivity : Activity(), Brain.UI {
             col.put(row, -1, 0, 1f, b = 6)
         }
         return col
+    }
+
+    // ---------- Settings pages: bina scroll ka grid (Row list ko tiles mein badalta hai) ----------
+    private fun jRowsGrid(rows: List<Row>): View {
+        val n = rows.size
+        val cols = when { n <= 6 -> 3; n <= 12 -> 4; else -> 5 }
+        val nrows = (n + cols - 1) / cols
+        val root = lin().apply { setPadding(dp(8), dp(4), dp(8), dp(8)) }
+        var order = 0
+        for (ri in 0 until nrows) {
+            val line = lin(false)
+            for (k in 0 until cols) {
+                val idx = ri * cols + k
+                if (idx >= n) { line.put(View(this), 0, -1, 1f, l = 3); continue }
+                val r = rows[idx]
+                val on = r.sw == true
+                val tint = if (r.danger) 0xFFEF4444.toInt() else jViolet
+                val box = lin(false).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(jp(7f), jp(5f), jp(6f), jp(5f))
+                    background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                        intArrayOf((tint and 0x00FFFFFF) or (if (on) 0x55000000 else 0x30000000), 0x22101030)).apply {
+                        cornerRadius = jp(10f).toFloat(); setStroke(maxOf(1, dp(1)), (tint and 0x00FFFFFF) or 0x66000000)
+                    }
+                    isClickable = true
+                }
+                box.put(iv(r.icon, tint), jp(16f), jp(16f), r = 6)
+                val lab = lin()
+                lab.put(jt(r.title, 9f, if (r.danger) 0xFFFCA5A5.toInt() else jWhite, true).apply { maxLines = 2 }, -2, -2)
+                if (r.sub.isNotEmpty()) lab.put(jt(r.sub, 7.5f, jMut).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }, -2, -2, t = 1)
+                box.put(lab, 0, -2, 1f)
+                if (r.sw != null) {
+                    val sw = Switch(this).apply { isChecked = on; setOnCheckedChangeListener { _, v -> r.onSw?.invoke(v) } }
+                    box.put(sw, -2, -2, l = 2)
+                    box.setOnClickListener { sw.toggle() }
+                } else {
+                    if (r.badge != null) box.put(jt(r.badge, 7.5f, if (r.badge == "ON") jGreen else jMut, true), -2, -2, l = 3)
+                    r.act?.let { a -> box.setOnClickListener { a() } }
+                }
+                r.del?.let { d -> box.setOnLongClickListener { d(); true } }
+                line.put(box, 0, -1, 1f, l = if (k == 0) 0 else 3, r = if (k == cols - 1) 0 else 3)
+                if (Store.b("anim", true)) {
+                    box.alpha = 0f; box.scaleX = 0.92f; box.scaleY = 0.92f
+                    box.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay((order++ * 25L).coerceAtMost(300L)).setDuration(170).start()
+                }
+            }
+            root.put(line, -1, 0, 1f, b = 6)
+        }
+        return root
+    }
+
+    // ---------- Emotions & Mood page (live: dil, pyaar/naraazgi meter, buttons) ----------
+    private fun jActTile(icon: String, title: String, sub: String, c: Int, click: () -> Unit): View {
+        val box = lin(false).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(jp(8f), jp(6f), jp(6f), jp(6f))
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf((c and 0x00FFFFFF) or 0x40000000, 0x22101030)).apply {
+                cornerRadius = jp(12f).toFloat(); setStroke(maxOf(1, dp(1)), (c and 0x00FFFFFF) or 0x77000000)
+            }
+            isClickable = true; setOnClickListener { click() }
+        }
+        box.put(iv(icon, c), jp(18f), jp(18f), r = 6)
+        val lab = lin()
+        lab.put(jt(title, 10f, jWhite, true).apply { maxLines = 2 }, -2, -2)
+        lab.put(jt(sub, 8f, jMut).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }, -2, -2, t = 1)
+        box.put(lab, 0, -2, 1f)
+        return box
+    }
+
+    private fun feelingsPage(): View {
+        val h = Mood.heat()
+        val w = Mood.warm()
+        val root = lin(false).apply { setPadding(dp(8), dp(4), dp(8), dp(8)) }
+        val left = lin().apply { background = jPillBg(14f); gravity = Gravity.CENTER_HORIZONTAL; setPadding(jp(8f), jp(6f), jp(8f), jp(8f)) }
+        val heart = HeartView(this).apply { heat = h; warm = w; sad = Mood.current() == "Udaas" && h < 3 }
+        left.put(heart, -1, 0, 1f)
+        left.put(jt("Abhi mood: ${Mood.current()}", 12f, jWhite, true).apply { gravity = Gravity.CENTER; maxLines = 1 }, -1, -2)
+        left.put(jt(Mood.statusLine(), 9f, jMut).apply { gravity = Gravity.CENTER; maxLines = 2 }, -1, -2, t = 2)
+        fun meter(label: String, v: Int, c: Int) {
+            val r = lin(false).apply { gravity = Gravity.CENTER_VERTICAL }
+            r.put(jt(label, 8.5f, jMut).apply { maxLines = 1 }, jp(52f), -2)
+            r.put(BarView(this, c).apply { frac = v / 10f }, 0, jp(5f), 1f)
+            r.put(jt("$v/10", 8f, jWhite, true), -2, -2, l = 4)
+            left.put(r, -1, -2, t = 4)
+        }
+        meter("Pyaar", w, 0xFFEC4899.toInt())
+        meter("Naraazgi", h, 0xFFF97316.toInt())
+        root.put(left, 0, -1, 4f, r = 6)
+
+        val right = lin()
+        val tiles = listOf(
+            Triple("sparkle", "Mood", Store.s("mood", "Auto") + " (abhi ${Mood.current()})") to 0xFFA78BFA.toInt(),
+            Triple("bolt", "Nok-jhonk level", Store.s("spice", "Medium") + "  (Zyada = asli jhagda)") to 0xFFF59E0B.toInt(),
+            Triple("heart", "Emotion style", Store.s("emotion", "Playful Friend")) to 0xFFEC4899.toInt(),
+            Triple("chat", "Chup par poochna", if (Store.b("nudge", true)) "ON: chup rahoge to poochhegi" else "OFF") to 0xFF22D3EE.toInt(),
+            Triple("check", "Manao (naraazgi zero)", "Foran maan jati hai") to 0xFF34D399.toInt(),
+            Triple("send", "Test: sorry bolo", "Dekho kaise pighalti hai") to 0xFF60A5FA.toInt())
+        val acts = listOf<() -> Unit>(
+            { chooseSetting("Mood", "mood", "Auto", Mood.modes, "Auto") },
+            { chooseSetting("Nok-jhonk level", "spice", "Medium", Mood.spices, "Medium") },
+            { chooseSetting("Emotion Style", "emotion", "Playful Friend", emotions, "Playful Friend") },
+            { Store.put("nudge", !Store.b("nudge", true)); render(false) },
+            { Mood.calm(); toast("Maan gayi"); render(false) },
+            { Mood.feel("sorry"); render(false) })
+        for (ri in 0 until 3) {
+            val line = lin(false)
+            for (k in 0 until 2) {
+                val i = ri * 2 + k
+                val (info, c) = tiles[i]
+                val tile = jActTile(info.first, info.second, info.third, c, acts[i])
+                line.put(tile, 0, -1, 1f, l = if (k == 0) 0 else 4)
+                if (Store.b("anim", true)) {
+                    tile.alpha = 0f; tile.translationX = jp(10f).toFloat()
+                    tile.animate().alpha(1f).translationX(0f).setStartDelay(i * 40L).setDuration(200).start()
+                }
+            }
+            right.put(line, -1, 0, 1f, b = 6)
+        }
+        right.put(jt("Naraazgi 30 minute mein 1 kam hoti hai. \"Nok-jhonk: Zyada\" par naraazgi 10/10 tak ja sakti hai. Gaali, dhamki, blackmail ya control kabhi nahi hota. Sach mein pareshan ho to wo jhagda chhor kar saath deti hai.", 8f, jMut), -1, -2)
+        root.put(right, 0, -1, 6f)
+        return root
     }
 
     // ---------- Voice Assistant page ----------

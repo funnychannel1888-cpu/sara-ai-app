@@ -178,3 +178,47 @@ class BarView(ctx: Context, private val color: Int, private val trackColor: Int 
         }
     }
 }
+
+/** Dhadakta dil: pyaar mein gulabi, naraazgi mein narangi/laal (kaanpta hai), udaasi mein neela. */
+class HeartView(ctx: Context) : View(ctx) {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val path = Path()
+    private val t0 = System.nanoTime()
+    var heat = 0
+    var warm = 5
+    var sad = false
+
+    override fun onDraw(c: Canvas) {
+        val w = width.toFloat(); val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+        val t = (System.nanoTime() - t0) / 1e9f
+        val s = min(w, h) * 0.28f
+        val speed = 2.2f + heat * 0.5f
+        val pulse = 1f + (0.05f + 0.01f * heat) * sin(t * speed)
+        val shake = if (heat >= 3) sin(t * 38f) * s * 0.025f * (heat / 10f + 0.4f) else 0f
+        val cx = w / 2f + shake
+        val cy = h / 2f
+        val col = when {
+            sad -> 0xFF60A5FA.toInt()
+            heat >= 6 -> 0xFFEF4444.toInt()
+            heat >= 3 -> 0xFFF97316.toInt()
+            else -> 0xFFEC4899.toInt()
+        }
+        p.shader = RadialGradient(cx, cy, s * 2.4f, intArrayOf((col and 0x00FFFFFF) or 0x66000000, 0x00000000), floatArrayOf(0.2f, 1f), Shader.TileMode.CLAMP)
+        c.drawCircle(cx, cy, s * 2.4f, p)
+        c.save()
+        c.scale(pulse, pulse, cx, cy)
+        path.reset()
+        path.moveTo(cx, cy + s * 0.95f)
+        path.cubicTo(cx - s * 1.7f, cy - s * 0.05f, cx - s * 0.95f, cy - s * 1.3f, cx, cy - s * 0.45f)
+        path.cubicTo(cx + s * 0.95f, cy - s * 1.3f, cx + s * 1.7f, cy - s * 0.05f, cx, cy + s * 0.95f)
+        path.close()
+        p.shader = LinearGradient(cx, cy - s, cx, cy + s, (col and 0x00FFFFFF) or (0xFF shl 24), 0xFF3B0A3A.toInt(), Shader.TileMode.CLAMP)
+        c.drawPath(path, p)
+        p.shader = null
+        p.color = 0x55FFFFFF
+        c.drawCircle(cx - s * 0.5f, cy - s * 0.35f, s * 0.13f, p)
+        c.restore()
+        postInvalidateDelayed(33)
+    }
+}

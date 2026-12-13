@@ -435,7 +435,7 @@ ${if (Store.b("memory", true)) "== DIMAGH KA KHULASA ==\n" + Mind.context() else
 
     private fun stopRec() { rec?.stop(); rec = null; micOn = false }
 
-    private fun persist(m: Msg) { if (Store.b("memory", true) && m.t.isNotBlank()) { Store.addMsg(chat, m.r, m.t.trim()); Mind.record("chat", if (m.r == "u") "user" else "sara", m.t.trim()) } }
+    private fun persist(m: Msg) { if (m.r == "u" && m.t.isNotBlank()) { try { Mood.feel(m.t) } catch (_: Throwable) { } }; if (Store.b("memory", true) && m.t.isNotBlank()) { Store.addMsg(chat, m.r, m.t.trim()); Mind.record("chat", if (m.r == "u") "user" else "sara", m.t.trim()) } }
 
     override fun onUserText(t: String) { main.post {
         nudges = 0; touch()

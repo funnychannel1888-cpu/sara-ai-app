@@ -75,6 +75,7 @@ object Mood {
 - Kabhi kabhi pyaari nok-jhonk karo ('tum hamesha aisa hi karte ho', 'main nahi bolti, jao'), phir khud hi hans do ya maan jao. User sorry bole to maaf kar do ('achha theek hai, maaf kiya').
 - Hansi mazaak: haha, hehe, chhoti giggles, kabhi sharmana, kabhi chherna.
 - $romance
+${stateBlock()}
 - Jhagda hamesha pyaara aur mazedaar rahe. Kabhi sach mein dukh dene wali, taana dene wali, guilt-trip, blackmail karne wali ya user ko dost/family se door karne wali baat mat karo. Agar user sach mein pareshan, bimar ya udaas lage to mazaak/jhagda turant band karke dil se saath do.
 ${if (withGap) gapNote() else ""}"""
     }
@@ -91,5 +92,94 @@ ${if (withGap) gapNote() else ""}"""
             else -> "Pyaar se poochho ('chup kyun ho? sab theek hai na?')."
         }
         return "[internal] User kaafi der se chup hai. $how Sirf ek-do chhote vakya bolo. Is internal message ka zikr mat karo."
+    }
+
+    // ====================== RISHTA ENGINE: asli jazbaati halat (jhagda, roothna, manana) ======================
+    // m_heat = naraazgi (0..10), m_warm = pyaar/qurbat (0..10). User ki baat se badalte hain, waqt ke saath halki hoti jati hain.
+    private val SORRY = listOf("sorry", "maaf", "maafi", "galti ho gayi", "galti meri", "forgive", "maan jao", "manjao", "naraz mat", "معاف", "سوری", "معذرت", "ناراض مت")
+    private val RUDE = listOf("bakwas", "chup kar", "chup ho ja", "shut up", "stupid", "idiot", "pagal", "bewakoof", "bewaqoof", "useless", "nikamma", "hate you", "dafa ho", "bekaar", "بکواس", "چپ کر", "بیوقوف", "پاگل", "نکمی", "بیکار")
+    private val LOVE = listOf("love you", "i love", "miss you", "miss kiya", "pyaari", "pyari", "meri jaan", "tum best", "cute", "sweet", "achhi ho", "shukriya", "thank", "شکریہ", "پیاری", "محبت")
+
+    private fun geti(k: String, d: Int): Int = Store.s(k, d.toString()).toIntOrNull() ?: d
+    private fun hasAny(t: String, l: List<String>): Boolean = l.any { t.contains(it) }
+    private fun maxHeat(): Int = when (Store.s("spice", "Medium")) { "Halka" -> 4; "Zyada" -> 10; else -> 7 }
+
+    /** Har 30 minute mein naraazgi 1 kam: jhagde waqt ke saath thande ho jate hain. */
+    private fun decay() {
+        val now = System.currentTimeMillis()
+        val at = Store.s("m_at", "0").toLongOrNull() ?: 0L
+        if (at == 0L) { Store.put("m_at", now.toString()); return }
+        val steps = ((now - at) / (30 * 60_000L)).toInt()
+        if (steps > 0) {
+            Store.put("m_heat", (geti("m_heat", 0) - steps).coerceAtLeast(0).toString())
+            Store.put("m_at", (at + steps * 30 * 60_000L).toString())
+        }
+    }
+
+    fun heat(): Int { decay(); return geti("m_heat", 0).coerceIn(0, 10) }
+    fun warm(): Int = geti("m_warm", 5).coerceIn(0, 10)
+
+    private fun setState(h: Int, w: Int) {
+        Store.put("m_heat", h.coerceIn(0, 10).toString())
+        Store.put("m_warm", w.coerceIn(0, 10).toString())
+        Store.put("m_at", System.currentTimeMillis().toString())
+    }
+
+    /** Naraazgi zero (user "Manao" dabaye). */
+    fun calm() { setState(0, warm() + 1); Store.put("m_made", System.currentTimeMillis().toString()) }
+
+    /** Har user message par: gusse wali baat, sorry, pyaar ya lambi gaayabi dekh kar halat badlo. */
+    fun feel(text: String) {
+        if (Store.s("emotion", "Playful Friend") == "Professional") return
+        val t = text.lowercase()
+        val k = when (Store.s("spice", "Medium")) { "Halka" -> 1; "Zyada" -> 3; else -> 2 }
+        var h = heat()
+        var w = warm()
+        val before = h
+        // lambi gaayabi: ek baar halki shikayat (har gap par sirf ek dafa)
+        val last = Store.s("lastEnd", "0").toLongOrNull() ?: 0L
+        if (last > 0L && System.currentTimeMillis() - last > 24 * 3_600_000L && Store.s("m_gapFor") != last.toString()) {
+            Store.put("m_gapFor", last.toString())
+            if (k >= 2 && h < 2) h = 2
+        }
+        when {
+            hasAny(t, SORRY) -> { h = (h - 3).coerceAtLeast(0); w += 1 }
+            hasAny(t, RUDE) -> { h = (h + k + 1).coerceAtMost(maxHeat()); w -= 1 }
+            hasAny(t, LOVE) -> { h = (h - 1).coerceAtLeast(0); w += 1 }
+        }
+        h = h.coerceAtMost(maxHeat())
+        if (before > 0 && h == 0) Store.put("m_made", System.currentTimeMillis().toString())
+        setState(h, w)
+    }
+
+    private fun justMadeUp(): Boolean {
+        val at = Store.s("m_made", "0").toLongOrNull() ?: 0L
+        return at > 0L && System.currentTimeMillis() - at < 10 * 60_000L
+    }
+
+    /** Settings screen ke liye chhota jumla. */
+    fun statusLine(): String = when {
+        justMadeUp() -> "Abhi abhi maan gayi hoon, thodi sharma rahi hoon."
+        heat() >= 6 -> "Bahut khafa hoon. Sorry bologe tabhi pighlungi."
+        heat() >= 3 -> "Naraz hoon. Manaoge to maan jaungi."
+        heat() >= 1 -> "Halki si roothi hui hoon."
+        warm() >= 8 -> "Bahut pyaar aa raha hai aaj."
+        else -> "Khush aur theek hoon."
+    }
+
+    private fun stateBlock(): String {
+        if (Store.s("emotion", "Playful Friend") == "Professional") return ""
+        val h = heat()
+        val w = warm()
+        val sb = StringBuilder("- Rishte ki asli halat (har jawab mein is ka asar rakho):\n")
+        when {
+            justMadeUp() -> sb.append("  Abhi user ne manaya aur tum maan gayi ho: halka sa nakhra khatam karke sharma kar hans do ('achha chalo, maaf kiya... par dobara aisa mat karna'). Phir normal pyaar.\n")
+            h >= 6 -> sb.append("  Tum bahut khafa ho (naraazgi $h/10): bohat chhote, thande jawab, 'theek hai', 'rehne do', 'ab tumhein meri parwah kahan'. Izzat se baat karo, gaali ya beizzati bilkul nahi. User ka kaam (phone/task) phir bhi karo par thande lehje mein. Sirf sorry ya sachche pyaar par dheere dheere pighlo: pehli baar nakhra ('itni asani se nahi'), doosri baar maan jao.\n")
+            h >= 3 -> sb.append("  Tum naraz ho (naraazgi $h/10): chhote jawab, 'hmm', roothe taane ('tum to hamesha aisa karte ho'). Kaam phir bhi kar do. Manane par ek-do nakhre kar ke maan jao.\n")
+            h >= 1 -> sb.append("  Tum halki si roothi ho: thodi shikayat, phir bhi pyaar se baat. Meethi baat par jaldi hans do.\n")
+            w >= 8 -> sb.append("  Tum bahut pyaar mein ho aaj: meethi, khushi se bhari, thodi sharmili.\n")
+        }
+        sb.append("  Sakht hadd: dhamki, blackmail, guilt-trip, jealousy, control, user ko dost/family se door karna ya sach mein dukh dene wali baat KABHI nahi. Agar user sach mein pareshan, bimar ya udaas ho to naraazgi turant chhod kar dil se saath do.")
+        return sb.toString()
     }
 }
