@@ -63,6 +63,7 @@ object Actions {
                 "do_steps" -> done(if (svc == null) NOSVC else doSteps(ctx, svc, a.optString("steps")))
                 "unlock_phone" -> done(PinVault.unlock(ctx))
                 "create_website" -> done(createWebsite(ctx, a.optString("name"), a.optString("html")))
+                "build_website" -> done(Studio.start(ctx, a.optString("goal"), a.optString("name"), a.optString("style")))
                 "build_project" -> done(Builder.start(ctx, a.optString("goal"), a.optString("name"), a.optBoolean("backend", false)))
                 "improve_project" -> done(Builder.improve(ctx, a.optString("name"), a.optString("request")))
                 "build_native_app" -> done(NativeApps.start(ctx, a.optString("goal"), a.optString("name")))

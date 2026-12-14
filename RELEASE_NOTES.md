@@ -1,3 +1,7 @@
+# v9.19 - Website Studio (NOT compiled / NOT tested)
+- Studio.kt (naya): build_website(goal, name?, style?) = sochna (brief) -> poori responsive website ek index.html mein -> local jaanch (adhoori file, { }, getElementById ids) -> zaroorat par sirf theek karne ki call -> save/PWA/Documents/SARA. Sirf 2-4 API calls (pehle 20-60), voice model HTML tool-argument mein nahi likhta. 6 styles (Figma "SARA Website Studio - Style Kit"): aurora, clean, warm, luxe, fresh, pop. User ki pasand/pichli sites Store "studio_prefs" aur remember facts se yaad.
+- Actions.kt/GeminiLive.kt/Brain.kt: naya tool build_website, prompt mein "sabse pehle ye"; purana build_project (backend/admin) aur create_website jaise the waise (fallback).
+
 # v9.18 - Termux fix, fast screen read, background reliability, khud sochna (NOT compiled / NOT tested)
 - Termux.kt: SETUP_CMD ab "# allow-external-apps" comment wali line ko bhi mita kar `allow-external-apps=true` likhti hai (pehle grep comment ko "mil gaya" samajh kar kuch nahi likhta tha = Error Code 2). Error aane par command khud clipboard mein copy aur saaf Urdu hidayat.
 - SaraAccessibilityService.kt: read_screen mein nodes (900) aur waqt (1.3 s) ki had: bade apps mein ek minute nahi lagta.
