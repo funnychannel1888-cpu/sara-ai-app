@@ -1915,6 +1915,7 @@ class MainActivity : Activity(), Brain.UI {
         }),
         Row("bolt", "Nok-jhonk level", Store.s("spice", "Medium"), act = { chooseSetting("Nok-jhonk level", "spice", "Medium", Mood.spices, "Medium") }),
         Row("smile", "Khud poochna (chup kyun ho?)", "Tum chup raho to SARA khud baat chhede", sw = Store.b("nudge", true), onSw = { Store.put("nudge", it) }),
+        Row("bolt", "Khud sochna (ijazat ke saath)", "Kaam ke baad SARA agla qadam sochkar poochhti hai; haan kahoge tabhi karegi", sw = Store.b("autothink", true), onSw = { Store.put("autothink", it) }),
         Row("info", "Note", "Ye sab halka-phulka mazaak hai. SARA hamesha AI hi rehti hai aur tum sach mein pareshan lago to mazaak band karke saath deti hai. Badlav agli baar baat shuru hone par lagu honge.")
     ), compact = true)
 

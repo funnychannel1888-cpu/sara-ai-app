@@ -118,7 +118,7 @@ object Tasks {
         thread = null
         changed()
         notifyUser(ctx, if (status == "done") "Task poora hua" else "Task ruka", t.goal + "\n" + summary)
-        Brain.tell("[Task update] Task '${t.goal.take(80)}' $status. $summary . User ko chhota sa batao.")
+        Brain.tell("[Task update] Task '${t.goal.take(80)}' $status. $summary . User ko chhota sa batao." + (if (Store.b("autothink", true)) " Phir socho agla munasib qadam kya ho sakta hai, ek chhoti raay do aur ijazat maango; bina 'haan' ke kuch mat karo." else ""))
         try { ctx.stopService(Intent(ctx, TaskService::class.java)) } catch (e: Exception) { }
     }
 

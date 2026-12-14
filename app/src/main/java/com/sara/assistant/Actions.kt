@@ -97,7 +97,7 @@ object Actions {
                 "web_search" -> { val r = openUrl(ctx, "https://www.google.com/search?q=" + Uri.encode(a.optString("query"))); settle(); done(r) }
                 "remember" -> { if (Store.b("memory", true)) { Store.addFact(a.optString("fact")); done("saved") } else done("memory off hai") }
                 "read_screen" -> done(svc?.readScreen() ?: NOSVC)
-                "see_screen", "analyze_screen" -> if (svc == null) done(NOSVC) else done(Vision.describe(svc))
+                "see_screen", "analyze_screen" -> if (svc == null) done(NOSVC) else done(Vision.describe(svc, a.optBoolean("deep", false)))
                 "type_text" -> done(if (svc == null) NOSVC else typeIt(svc, a.optString("text"), a.optBoolean("replace", false), a.optBoolean("submit", false)))
                 "read_notifications" -> done(SaraNotificationListener.snapshot())
                 "press_key" -> done(if (a.optString("key") == "lock" && !Store.b("lockauto", true)) "Screen Lock Automation OFF hai" else if (svc == null) NOSVC else { val ok = svc.pressKey(a.optString("key")); settle(); if (ok) "done" else "failed" })

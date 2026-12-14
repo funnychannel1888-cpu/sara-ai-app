@@ -150,8 +150,12 @@ class SaraAccessibilityService : AccessibilityService() {
     }
 
     // ---- screen reading: numbered list ----
+    /** Tez padhai: har node ek binder call hai, bade apps (Chrome, TikTok, WebView) mein hazaron nodes hote hain aur pehle ek minute lag jata tha. Ab nodes aur waqt ki had hai. */
+    @Volatile private var visited = 0
+    @Volatile private var deadline = 0L
     private fun collect(n: AccessibilityNodeInfo, out: ArrayList<El>, sb: StringBuilder, sw: Int, sh: Int, depth: Int) {
         if (out.size >= 90 || sb.length > 4200 || depth > 40) return
+        if (++visited > 900 || System.currentTimeMillis() > deadline) return
         if (!n.isVisibleToUser) return
         val r = Rect()
         n.getBoundsInScreen(r)
@@ -210,7 +214,10 @@ class SaraAccessibilityService : AccessibilityService() {
         val rs = realSize()
         val out = ArrayList<El>()
         val sb = StringBuilder("app: $pkg\n(@x,y = screen par jagah, percent mein)\n")
+        visited = 0
+        deadline = System.currentTimeMillis() + 1300L
         collect(root, out, sb, rs.x, rs.y, 0)
+        if (visited > 900 || System.currentTimeMillis() > deadline) sb.append("(screen bahut bari thi, upar ka hissa padha; baqi ke liye find_on_screen(text) ya scroll_read use karo)\n")
         els = out
         elsPkg = pkg
         elsAt = System.currentTimeMillis()

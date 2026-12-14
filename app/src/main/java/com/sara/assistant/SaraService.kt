@@ -14,6 +14,7 @@ import android.view.WindowManager
 /** Foreground service: app background mein ho tab bhi voice session, reconnect, tools aur "Hey Sara" sunna chalte rahen. */
 class SaraService : Service() {
     private var wl: PowerManager.WakeLock? = null
+    private var wifi: android.net.wifi.WifiManager.WifiLock? = null
     private var glow: View? = null
 
     /** Edge Glow: doosri apps ke upar bhi kinaron par roshni (overlay permission ho to). */
@@ -52,6 +53,7 @@ class SaraService : Service() {
             .setContentIntent(pi).addAction(android.R.drawable.ic_media_pause, "Band karo", stop).build()
     }
 
+    @Suppress("DEPRECATION")
     override fun onCreate() {
         super.onCreate()
         try { Store.init(this) } catch (_: Throwable) { }
@@ -73,6 +75,11 @@ class SaraService : Service() {
                 setReferenceCounted(false)
                 acquire(4 * 60 * 60 * 1000L)
             }
+        } catch (e: Exception) { }
+        // background mein Wi-Fi sust/band na ho (Gemini Live websocket na toote)
+        try {
+            wifi = (applicationContext.getSystemService(WIFI_SERVICE) as android.net.wifi.WifiManager)
+                .createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF, "sara:wifi").apply { setReferenceCounted(false); acquire() }
         } catch (e: Exception) { }
         showGlow()
         glowActive = glow != null
@@ -98,6 +105,7 @@ class SaraService : Service() {
         hideGlow()
         glowActive = false
         try { wl?.let { if (it.isHeld) it.release() } } catch (e: Exception) { }
+        try { wifi?.let { if (it.isHeld) it.release() } } catch (e: Exception) { }
         super.onDestroy()
     }
 }

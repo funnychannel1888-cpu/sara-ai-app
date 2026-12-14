@@ -19,7 +19,9 @@ import java.util.concurrent.TimeUnit
  *  baaki har command user ki manzoori (notification ya Termux screen) ke baad. */
 object Termux {
     const val PERM = "com.termux.permission.RUN_COMMAND"
-    const val SETUP_CMD = "mkdir -p ~/.termux && grep -q allow-external-apps ~/.termux/termux.properties 2>/dev/null || echo 'allow-external-apps=true' >> ~/.termux/termux.properties; termux-reload-settings"
+    /** Purani command me grep "# allow-external-apps" (comment wali line) ko bhi "mil gaya" samajh leti thi, isliye setting kabhi lagti nahi thi. Ab comment/false wali lines hata kar sahi line likhti hai. */
+    const val SETUP_CMD = "mkdir -p ~/.termux && touch ~/.termux/termux.properties && sed -i '/allow-external-apps/d' ~/.termux/termux.properties && echo 'allow-external-apps=true' >> ~/.termux/termux.properties && termux-reload-settings && echo SARA_SETUP_OK"
+    const val SETUP_HELP = "Termux mein allow-external-apps band hai. Maine theek karne wali command copy kar di hai: Termux kholo, lamba dabao > Paste, Enter dabao, phir Termux ko recents se hata kar dobara kholo."
 
     class Pending(val id: Int, val cmd: String, val time: Long)
     class Log(val time: Long, val cmd: String, val out: String)
@@ -115,7 +117,7 @@ object Termux {
         val b64 = android.util.Base64.encodeToString(data, android.util.Base64.NO_WRAP)
         val dir = path.substringBeforeLast('/')
         val tmp = "$path.b64"
-        fun bad(r: String) = r.startsWith("Termux ko") || r.startsWith("Natija nahi") || r.contains("error:") || r.startsWith("stderr")
+        fun bad(r: String) = r.startsWith("Termux mein allow") || r.startsWith("Termux ko") || r.startsWith("Natija nahi") || r.contains("error:") || r.startsWith("stderr")
         var r = run(ctx, "mkdir -p \"$dir\" && : > \"$tmp\"")
         if (bad(r)) return r
         var i = 0
@@ -170,12 +172,17 @@ object Termux {
         } catch (e: Exception) {
             results.remove(id)
             val m = "Termux ko command nahi bhej saki: ${e.message}. Termux mein allow-external-apps=true set karo aur permission do."
+            if ((e.message ?: "").contains("allow-external-apps")) { return SETUP_HELP }
             addLog(cmd, m)
             return m
         }
         val got = latch.await(25, TimeUnit.SECONDS)
         results.remove(id)
-        val out = if (got) box[0].ifBlank { "(koi output nahi)" } else "Natija nahi aaya (25 sec). Termux mein allow-external-apps=true check karo."
+        var out = if (got) box[0].ifBlank { "(koi output nahi)" } else "Natija nahi aaya (25 sec). Termux mein allow-external-apps=true check karo."
+        if (out.contains("allow-external-apps")) {
+            try { (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("sara", SETUP_CMD)) } catch (_: Exception) { }
+            out = SETUP_HELP
+        }
         addLog(cmd, out)
         return out
     }

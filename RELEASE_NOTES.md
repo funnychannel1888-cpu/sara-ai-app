@@ -1,3 +1,13 @@
+# v9.18 - Termux fix, fast screen read, background reliability, khud sochna (NOT compiled / NOT tested)
+- Termux.kt: SETUP_CMD ab "# allow-external-apps" comment wali line ko bhi mita kar `allow-external-apps=true` likhti hai (pehle grep comment ko "mil gaya" samajh kar kuch nahi likhta tha = Error Code 2). Error aane par command khud clipboard mein copy aur saaf Urdu hidayat.
+- SaraAccessibilityService.kt: read_screen mein nodes (900) aur waqt (1.3 s) ki had: bade apps mein ek minute nahi lagta.
+- Vision.kt/Actions.kt/GeminiLive.kt: see_screen ab tez (list kaafi ho to vision call nahi); see_screen(deep=true) par tasveer wala tajziya, 12 s ki had.
+- Llm.kt: 429 par Gemini ka retryDelay (max 20 s), roz ki limit (PerDay) par seedha agla model, budgetMs.
+- Audio.kt: Player.busy() atak jaye to mic hamesha mute reh jata tha (SARA chup); ab 2.5 s mein khud theek.
+- Brain.kt: tool 25 s se zyada atke to watchdog jawab (Gemini chup nahi baithta); reconnect 10 koshishein; naya "KHUD SOCHNA" block (Store key autothink, default ON, Settings > Voice & Character mein switch).
+- SaraService.kt + Manifest: Wi-Fi lock (ACCESS_WIFI_STATE) taake background mein connection na toote.
+- Tasks.kt: task khatam hone par agla qadam soch kar ijazat maangti hai.
+
 # v9.17 - Settings tabs in-place, sidebar fits, AI Brain tiles readable (NOT compiled / NOT tested)
 - Includes everything from v9.16 (dashboard animations, mockup-style Settings, API-limit retry in Builder).
 - MainActivity.kt: Settings tabs Messaging / Voice & Character / Phone Control / Google Services now open INSIDE the Settings screen (under the tab bar) like the mockup, instead of jumping to another page; Advanced = old tile grid. Sidebar no longer scrolls: all 11 items + Settings always fit (weighted rows). Settings-style tile pages (AI Brain & Research, Voice, Phone Control ...) use 4 columns up to 16 tiles and allow 3 lines of text, so keys/models/Research reports text is no longer cut. No Store key removed or renamed.

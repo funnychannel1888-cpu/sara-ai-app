@@ -137,6 +137,11 @@ object Brain : GeminiLive.Callback {
     private fun langRule(): String =
         if (Store.b("langlock", false)) "LANGUAGE LOCK: hamesha sirf ${Store.s("lang", "Urdu")} mein jawab do, chahe user kisi bhi aur zabaan mein bole." else ""
 
+    private val AUTOTHINK = """== KHUD SOCHNA (IJAZAT KE SAATH) ==
+Tum sirf hukm ki ghulam nahi, sochne wali dimagh ho. Har kaam ke baad ya jab maqsad saaf ho: (1) socho ke user ka asli maqsad kya hai aur agla sabse munasib qadam kya hoga; (2) UN KO EK chhote vakya mein batao ('mere khayal mein ab ye karna chahiye: ..., karun?'); (3) SIRF user ke 'haan/kar do' kehne par karo. 'Nahi' kahe to us baat ko chhod do, dobara zid mat karo.
+Koi tool ya kaam fail ho (limit/429, Termux ki setting, koi button nahi mila) to pehle khud wajah socho aur doosra tareeqa suggest karo (jaise: thodi der baad, doosra model/key, doosra raasta), phir ijazat maango. Jo kaam bahar asar kare (message/email bhejna, paise, delete, post, install) wo BINA saaf 'haan' ke KABHI mat karo. Har baar lamba lecture nahi: ek qadam, ek sawal.
+"""
+
     private val PERSONA = """
 INSAANI JAZBAAT (sirf owner ke saath): tum girlfriend jaisi ho: pyaar, nok-jhok, halka ladai-jhagda, pyaar bhara mazaak, kabhi roothna aur phir manana. Ye sab halke aur pyaare rahein, kabhi gandi/halki baat ya dhamki nahi. Lekin SACH aur IMAANDARI sabse upar:
 - Har baat par haan mat kaho. Agar koi baat, plan ya aadat tumhe sahi na lage to saaf, naram lehje mein mana karo aur apni raay do (wajah ke saath). Owner phir bhi apni marzi kare to maan lo, sirf agar nuksan na ho.
@@ -182,6 +187,7 @@ Jawab mobile ke liye chhote rakho jab tak user detail na maange.
 ${Mood.prompt(!reconn)}
 ${Guest.promptBlock()}
 ${if (Guest.guardActive()) "" else PERSONA}
+${if (Store.b("autothink", true)) AUTOTHINK else ""}
 == MASHWARA / RAAY ==
 Screen ya app dekhne ke baad pehle 1-2 vakyon mein batao ke kya hai, phir ek chhota mashwara ya apni raay do ('mere khayal mein pehle ye karo'). User koi faisla le raha ho (jawab likhna, khareedna, kya karna) to dono taraf ke fayde-nuksan batao aur ek seedhi raay do. Mashwara narm ho, hukm nahi; aakhri faisla user ka.
 == TUM KYA KAR SAKTI HO ==
@@ -461,19 +467,26 @@ ${if (Store.b("memory", true)) "== DIMAGH KA KHULASA ==\n" + Mind.context() else
         val g = gl
         val ex = if (name in quickTools) quickWorker else worker
         toolsBusy.incrementAndGet()
+        // Ek tool ek hi baar jawab de sake: ya asli natija, ya 25 s ke baad watchdog ka jawab (warna Gemini intezaar mein chup baitha rehta tha)
+        val replied = java.util.concurrent.atomic.AtomicBoolean(false)
+        fun reply(r: String) {
+            if (!replied.compareAndSet(false, true)) return
+            toolsBusy.decrementAndGet(); main.post { touch() }
+            g?.sendToolResponse(id, name, r)
+        }
+        if (name !in setOf("wait", "run_task", "build_project", "build_native_app")) main.postDelayed({
+            if (!replied.get()) { logd("tool $name 25s se zyada: watchdog"); reply("(abhi ye kaam jaari hai aur der le raha hai; user ko ek chhoti si baat batao ke 'thoda waqt lag raha hai' aur dobara try karo ya doosra tareeqa chuno)") }
+        }, 25_000L)
         ex.execute {
-            var answered = false
             try {
                 Actions.run(app, name, args) { r ->
-                    if (!answered) { answered = true; toolsBusy.decrementAndGet(); main.post { touch() } }
+                    if (replied.get()) return@run
                     if (name !in noisyTools) Mind.record("tool", name, name + " " + args.toString().take(180) + " -> " + r.replace('\n', ' ').take(200))
-                    g?.sendToolResponse(id, name, r)
+                    reply(r)
                 }
-                if (!answered) { answered = true; toolsBusy.decrementAndGet() }
             } catch (e: Throwable) {
                 logd("tool error $name: ${e.message}")
-                if (!answered) { answered = true; toolsBusy.decrementAndGet() }
-                g?.sendToolResponse(id, name, "error: ${e.message ?: e.javaClass.simpleName}")
+                reply("error: ${e.message ?: e.javaClass.simpleName}")
             }
         }
     }
@@ -504,7 +517,7 @@ ${if (Store.b("memory", true)) "== DIMAGH KA KHULASA ==\n" + Mind.context() else
                     return@post
                 }
             }
-            val retry = wantOn && (wasReady || reconn) && retries < 4 && Store.b("reconnect", true)
+            val retry = wantOn && (wasReady || reconn) && retries < 10 && Store.b("reconnect", true)
             drop()
             if (retry) {
                 retries++
@@ -515,7 +528,7 @@ ${if (Store.b("memory", true)) "== DIMAGH KA KHULASA ==\n" + Mind.context() else
                         val e = start(app, mic)
                         if (e != null) { stop(); ui?.status(e) }
                     }
-                }, 1500L * retries)
+                }, minOf(1500L * retries, 8000L))
             } else {
                 stop(); ui?.status(s.removePrefix("error: ").removePrefix("closed ").take(160))
             }

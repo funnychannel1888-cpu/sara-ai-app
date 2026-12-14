@@ -59,6 +59,8 @@ class Player {
     private var baseHead = 0
     @Volatile private var epoch = 0
     @Volatile private var enq = 0L
+    @Volatile private var lastMove = System.currentTimeMillis()
+    private var lastHead = 0
     private var accSq = 0.0
     private var accZc = 0
     private var accN = 0
@@ -69,6 +71,7 @@ class Player {
     fun play(b: ByteArray) {
         val e = epoch
         enq += b.size / 2
+        lastMove = System.currentTimeMillis()
         ex.execute {
             try {
                 if (e != epoch) return@execute
@@ -85,8 +88,13 @@ class Player {
 
     /** Abhi awaaz chal rahi hai ya buffer mein baaki hai? (mic ko tab band rakhne ke liye) */
     fun busy(): Boolean = try {
-        val played = (t.playbackHeadPosition - baseHead).toLong()
-        enq - played > 1500L
+        val head = t.playbackHeadPosition
+        val played = (head - baseHead).toLong()
+        val now = System.currentTimeMillis()
+        if (head != lastHead) { lastHead = head; lastMove = now }
+        val pend = enq - played > 1500L
+        // Agar playback aage nahi barh rahi (write fail / track ruk gaya) to "busy" hamesha True reh kar mic ko hamesha ke liye mute kar deta tha (SARA chup ho jati thi). 2.5 s se zyada atki ho to khud theek.
+        if (pend && now - lastMove > 2500L) { enq = played; false } else pend
     } catch (_: Throwable) { false }
 
     private fun analyze(b: ByteArray) {

@@ -78,15 +78,17 @@ object Vision {
     }
 
     /** Screen ka sach-sach bayan: accessibility ki list + bade model ki nazar. Andaza nahi, sirf jo dikhta hai. */
-    fun describe(svc: SaraAccessibilityService): String {
+    fun describe(svc: SaraAccessibilityService, deep: Boolean = false): String {
         val tree = svc.readScreen()
         val pkg = svc.activePkg()
         if (Privacy.blocked(pkg) || Privacy.locked() || !Store.b("vision", true)) return tree
+        // TEZ RAASTA (1 second): list mein kaafi items hon to Gemini vision call (10-60 s, quota bhi khatam) ki zaroorat nahi. Sirf kam items ya deep=true par vision.
+        if (!deep && svc.elementCount() >= 6) return tree + "\n(tez mode: sirf accessibility list. Tasveer jaisi tafseel chahiye to see_screen(deep=true))"
         val bmp = shot(svc) ?: return tree + "\n(screenshot nahi mila, sirf upar ki list hai)"
         val q = "Describe this Android screenshot accurately for a blind user. Rules: only what is really visible; copy visible texts exactly; never guess or invent; " +
             "if something is cut off, tiny or unreadable say 'unreadable'. Give: 1) which app/screen it looks like, 2) every visible button/icon/tab with its place (top/middle/bottom, left/center/right) and its text, " +
             "3) toggles/checkboxes and whether ON or OFF, 4) any dialog, popup, error, loading spinner or keyboard, 5) the main content text. Keep it under 350 words."
-        val d = Llm.ask("You describe phone screenshots honestly and precisely.", listOf(Pair("user", q)), 900, false, jpeg(bmp, 1080, 85), model())
+        val d = Llm.ask("You describe phone screenshots honestly and precisely.", listOf(Pair("user", q)), 700, false, jpeg(bmp, 1080, 85), model(), budgetMs = 12000L)
             ?: return tree + "\n(vision jawab nahi de saka: " + Llm.lastError.take(60) + ")"
         return "DEKHA HUA (vision):\n" + d.trim() + "\n\nACCESSIBILITY LIST (click_index ke liye #N):\n" + tree
     }
