@@ -102,8 +102,33 @@ DESIGN (this is what makes the product feel professional):
     }
 
     /** role: plan | code | review | fast. Router dono keys (Gemini + OpenRouter) ke behtareen model chunta hai. */
-    internal fun ask(system: String, user: String, max: Int, json: Boolean = false, search: Boolean = false, role: String = "code", avoid: String = ""): String? =
-        Router.ask(role, system, user, max, json, search, avoid, true)
+    @Volatile private var lastCallAt = 0L
+
+    /** Limit (429 / quota / rush) aaye to build fail nahi hota: kuch der ruk kar dobara koshish (8 baar tak). */
+    internal fun ask(system: String, user: String, max: Int, json: Boolean = false, search: Boolean = false, role: String = "code", avoid: String = ""): String? {
+        for (round in 0..8) {
+            // free API ki per-minute limit se bachne ke liye do calls ke beech thoda faasla
+            val gap = 2500L - (System.currentTimeMillis() - lastCallAt)
+            if (gap > 0L && !stopFlag) { try { Thread.sleep(gap) } catch (_: InterruptedException) { } }
+            Llm.lastError = ""
+            Router.lastError = ""
+            val r = Router.ask(role, system, user, max, json, search, avoid, true)
+            lastCallAt = System.currentTimeMillis()
+            if (r != null) return r
+            val err = (Llm.lastError + " " + Router.lastError).lowercase()
+            val limited = err.contains("429") || err.contains("limit") || err.contains("quota") || err.contains("rush") || err.contains("503")
+            if (!limited || round >= 8 || stopFlag) return null
+            val wait = minOf(25 + (round + 1) * 15, 100)
+            cur?.let { say(it, "API limit poori hai - $wait second ruk kar dobara koshish (${round + 1}/8)...") }
+            var w = 0
+            while (w < wait && !stopFlag) {
+                try { Thread.sleep(1000L) } catch (_: InterruptedException) { return null }
+                w++
+            }
+            if (stopFlag) return null
+        }
+        return null
+    }
 
     internal fun strip(s: String): String {
         var t = s.trim()

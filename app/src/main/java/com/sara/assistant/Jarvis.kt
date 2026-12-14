@@ -101,11 +101,12 @@ class OrbView(ctx: Context, private val onTap: () -> Unit) : View(ctx) {
         p.shader = disc; c.drawCircle(cx, cy + rr * 0.55f, rr * 1.15f, p); p.shader = null
         c.restore()
         // awaaz ki lehrein (ripple): live ho to bahar ki taraf phailti hain
-        if (live) {
+        run {
+            val lk = if (live) 1f else 0.45f
             line.strokeWidth = rr * 0.008f
             for (i in 0..1) {
                 val ph = ((t * 0.55f + i * 0.5f) % 1f)
-                line.color = ((((1f - ph) * (90f + 120f * amp)).toInt().coerceIn(0, 255)) shl 24) or 0x0022D3EE
+                line.color = ((((1f - ph) * (90f + 120f * amp) * lk).toInt().coerceIn(0, 255)) shl 24) or 0x0022D3EE
                 c.drawCircle(cx, cy, sr * (1.02f + ph * 0.55f), line)
             }
         }
@@ -147,6 +148,20 @@ class OrbView(ctx: Context, private val onTap: () -> Unit) : View(ctx) {
         orbit(c, rr * 1.0f, rr * 0.30f, -9f + wob, 0f, 180f, wd)
         orbit(c, rr * 0.9f, rr * 0.24f, 13f - wob, 0f, 180f, wd)
         orbit(c, rr * 1.1f, rr * 0.36f, 26f + wob, 0f, 180f, wd * 0.55f)
+        // orbit par chalte roshan nuqte (satellites)
+        val orbs = arrayOf(floatArrayOf(1.0f, 0.30f, -9f, 0.55f), floatArrayOf(0.9f, 0.24f, 13f, -0.7f), floatArrayOf(1.1f, 0.36f, 26f, 0.4f))
+        for (o in orbs) {
+            val a = t * o[3] * 2f + o[0] * 3f
+            val ex = rr * o[0] * cos(a)
+            val ey = rr * o[1] * sin(a)
+            val rad = Math.toRadians((o[2] + wob).toDouble()).toFloat()
+            val sx = cx + ex * cos(rad) - ey * sin(rad)
+            val sy = cy + ex * sin(rad) + ey * cos(rad)
+            star.color = 0xFF9BE7FF.toInt(); star.alpha = 80
+            c.drawCircle(sx, sy, rr * 0.06f, star)
+            star.color = 0xFFFFFFFF.toInt(); star.alpha = 255
+            c.drawCircle(sx, sy, rr * 0.022f, star)
+        }
         // mic
         val ms = sr * 0.62f * (1f + 0.08f * amp)
         mic.style = Paint.Style.FILL; mic.color = 0xFFEAF6FF.toInt()
@@ -225,7 +240,9 @@ class WaveView(ctx: Context) : View(ctx) {
                 val w2 = sin(t * 2.7f + i * 0.21f)
                 val w3 = sin(t * 8.1f + i * 1.37f)
                 val motion = (0.5f + 0.5f * w1 * w2) * (0.8f + 0.2f * w3)
-                val level = if (live) 0.10f + 0.90f * (0.25f + 0.75f * amp) else 0.07f + 0.05f * motion
+                val sp0 = sin(t * 1.9f + i * 0.83f)
+                val spike = if (sp0 > 0f) sp0 * sp0 * sp0 * sp0 else 0f
+                val level = if (live) 0.10f + 0.90f * (0.25f + 0.75f * amp) else 0.22f + 0.20f * motion + 0.30f * spike
                 val hh = (h * 0.5f * env * level * (0.55f + 0.45f * motion)).coerceAtLeast(h * 0.02f)
                 val px = i * step + step / 2f
                 c.drawLine(px, h / 2f - hh, px, h / 2f + hh, p)
@@ -341,8 +358,15 @@ class NeonBg(
     private val stroke: Float,
     private val colors: IntArray = intArrayOf(0xFF22D3EE.toInt(), 0xFF6D5CFF.toInt(), 0xFFD946EF.toInt()),
     private val fill0: Int = 0xF00B0A2C.toInt(),
-    private val fill1: Int = 0xF0150E40.toInt()
+    private val fill1: Int = 0xF0150E40.toInt(),
+    private val animated: Boolean = false
 ) : android.graphics.drawable.Drawable() {
+    private val cpath = Path()
+    private val pm = PathMeasure()
+    private val seg = Path()
+    private val cp = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+    private val tick = Runnable { invalidateSelf() }
+    private val phase0 = ((System.nanoTime() / 1000000L) % 7000L) / 7000f
     private val fp = Paint(Paint.ANTI_ALIAS_FLAG)
     private val shp = Paint(Paint.ANTI_ALIAS_FLAG)
     private val sp = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -355,6 +379,7 @@ class NeonBg(
         rf.set(b.left + inset, b.top + inset, b.right - inset, b.bottom - inset)
         val gap = stroke * 2.4f
         rin.set(rf.left + gap, rf.top + gap, rf.right - gap, rf.bottom - gap)
+        if (animated && !rf.isEmpty) { cpath.reset(); cpath.addRoundRect(rf, radius, radius, Path.Direction.CW); pm.setPath(cpath, false) }
         fp.shader = LinearGradient(0f, b.top.toFloat(), 0f, b.bottom.toFloat(), fill0, fill1, Shader.TileMode.CLAMP)
         shp.shader = LinearGradient(0f, rf.top, 0f, rf.top + (rf.height() * 0.5f).coerceAtLeast(1f), 0x2EFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP)
         val cols = if (colors.size >= 2) colors else intArrayOf(colors[0], colors[0])
@@ -363,11 +388,12 @@ class NeonBg(
 
     override fun draw(c: Canvas) {
         if (rf.isEmpty) return
+        val fx = Store.b("glassfx", true)
         c.drawRoundRect(rf, radius, radius, fp)
-        c.drawRoundRect(rf, radius, radius, shp)
+        if (fx) c.drawRoundRect(rf, radius, radius, shp)
         val mult = floatArrayOf(4.2f, 2.8f, 1.6f)
         val al = intArrayOf(22, 52, 110)
-        for (k in 0..2) {
+        for (k in (if (fx) 0 else 2)..2) {
             sp.strokeWidth = stroke + glow * 0.4f * mult[k]
             sp.alpha = al[k]
             c.drawRoundRect(rf, radius, radius, sp)
@@ -380,6 +406,25 @@ class NeonBg(
             ip.strokeWidth = (stroke * 0.5f).coerceAtLeast(1f)
             ip.color = 0x1FFFFFFF
             c.drawRoundRect(rin, radius - stroke * 2.4f, radius - stroke * 2.4f, ip)
+        }
+        // chalti hui roshni (comet) border ke gird
+        if (animated && !rf.isEmpty) {
+            val len = pm.length
+            if (len > 0f) {
+                val tt = ((System.nanoTime() / 1000000L) % 7000L) / 7000f
+                val start = ((tt + phase0) % 1f) * len
+                val clen = len * 0.16f
+                val end = start + clen
+                for (pass in 0..1) {
+                    seg.reset()
+                    if (end <= len) pm.getSegment(start, end, seg, true)
+                    else { pm.getSegment(start, len, seg, true); pm.getSegment(0f, end - len, seg, true) }
+                    cp.strokeWidth = if (pass == 0) stroke * 4f else stroke * 1.4f
+                    cp.color = if (pass == 0) 0x4422D3EE else 0xFFBFF3FF.toInt()
+                    c.drawPath(seg, cp)
+                }
+            }
+            scheduleSelf(tick, android.os.SystemClock.uptimeMillis() + 45L)
         }
     }
 
@@ -397,15 +442,21 @@ class WaveBgView(ctx: Context) : View(ctx) {
     private val lp = Path()
     private val t0 = System.nanoTime()
     private val cols = intArrayOf(0xFF3B82F6.toInt(), 0xFF8B5CF6.toInt(), 0xFF22D3EE.toInt())
+    private var sh: LinearGradient? = null
+
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+        sh = LinearGradient(0f, 0f, w.toFloat(), 0f,
+            intArrayOf(0xFFFF3DDC.toInt(), 0xFF8B5CF6.toInt(), 0xFF3B82F6.toInt(), 0xFF22D3EE.toInt()), null, Shader.TileMode.CLAMP)
+    }
 
     override fun onDraw(c: Canvas) {
         val w = width.toFloat(); val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
         val t = (System.nanoTime() - t0) / 1e9f
-        line.strokeWidth = resources.displayMetrics.density * 1.6f
+        val dens = resources.displayMetrics.density
         for (l in 0..2) {
             fp.reset(); lp.reset()
-            val amp = h * (0.20f + 0.06f * l)
+            val amp = h * (0.26f + 0.07f * l)
             val base = h * (0.60f - 0.05f * l)
             val ph = t * (0.9f + l * 0.35f) + l * 1.7f
             fp.moveTo(0f, h)
@@ -420,9 +471,47 @@ class WaveBgView(ctx: Context) : View(ctx) {
             fp.lineTo(w, h); fp.close()
             fill.color = (cols[l] and 0x00FFFFFF) or 0x26000000
             c.drawPath(fp, fill)
-            line.color = (cols[l] and 0x00FFFFFF) or 0xB0000000.toInt()
+            line.shader = sh
+            line.strokeWidth = dens * 4.5f; line.alpha = 55
             c.drawPath(lp, line)
+            line.strokeWidth = dens * 1.6f; line.alpha = 235
+            c.drawPath(lp, line)
+            line.shader = null
         }
         postInvalidateDelayed(50)
+    }
+}
+
+
+/** Orb ke peeche jhilmilate sitare aur tairte hue roshni ke zarre (animated). */
+class StarFieldView(ctx: Context) : View(ctx) {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val t0 = System.nanoTime()
+    private val rnd = java.util.Random(11)
+    // [x, y, size, speed, phase]
+    private val pts = Array(60) { floatArrayOf(rnd.nextFloat(), rnd.nextFloat(), 0.5f + rnd.nextFloat() * 1.6f, 0.4f + rnd.nextFloat() * 1.8f, rnd.nextFloat() * 6.28f) }
+    private val drift = Array(14) { floatArrayOf(rnd.nextFloat(), rnd.nextFloat(), 1f + rnd.nextFloat() * 2.2f, 0.01f + rnd.nextFloat() * 0.03f, rnd.nextFloat()) }
+
+    override fun onDraw(c: Canvas) {
+        val w = width.toFloat(); val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+        val t = (System.nanoTime() - t0) / 1e9f
+        val d = resources.displayMetrics.density
+        for (s in pts) {
+            val tw = 0.2f + 0.8f * abs(sin(t * s[3] + s[4]))
+            p.color = 0xFFFFFFFF.toInt()
+            p.alpha = (tw * 190f).toInt().coerceIn(0, 255)
+            c.drawCircle(s[0] * w, s[1] * h, s[2] * d * 0.55f, p)
+        }
+        for (s in drift) {
+            val y = ((s[1] - t * s[3]) % 1f + 1f) % 1f
+            val x = s[0] * w + sin(t * 0.6f + s[4] * 6.28f) * w * 0.02f
+            p.color = if (s[4] > 0.5f) 0xFF9BE7FF.toInt() else 0xFFE9B8FF.toInt()
+            p.alpha = 60
+            c.drawCircle(x, y * h, s[2] * d * 2.2f, p)
+            p.alpha = 200
+            c.drawCircle(x, y * h, s[2] * d * 0.8f, p)
+        }
+        postInvalidateDelayed(45)
     }
 }

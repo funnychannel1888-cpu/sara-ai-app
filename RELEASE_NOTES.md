@@ -1,3 +1,12 @@
+# v9.17 - Settings tabs in-place, sidebar fits, AI Brain tiles readable (NOT compiled / NOT tested)
+- Includes everything from v9.16 (dashboard animations, mockup-style Settings, API-limit retry in Builder).
+- MainActivity.kt: Settings tabs Messaging / Voice & Character / Phone Control / Google Services now open INSIDE the Settings screen (under the tab bar) like the mockup, instead of jumping to another page; Advanced = old tile grid. Sidebar no longer scrolls: all 11 items + Settings always fit (weighted rows). Settings-style tile pages (AI Brain & Research, Voice, Phone Control ...) use 4 columns up to 16 tiles and allow 3 lines of text, so keys/models/Research reports text is no longer cut. No Store key removed or renamed.
+
+# v9.16 - Dashboard animations, Settings redesign, API-limit retry (NOT compiled / NOT tested)
+- Jarvis.kt: NeonBg can animate a travelling light along the border (`animated`), Glass Effects switch (`glassfx`) turns the sheen/glow off; WaveView idle bars are taller and spiky; OrbView has idle ripples + glowing satellites on the orbits; WaveBgView lines are glowing pink->blue gradients; new StarFieldView (twinkling stars + drifting glow dots) behind the orb.
+- MainActivity.kt: dashboard frame/panels use the animated border (follows the Animations switch); robot mascot floats; Settings is now a mockup-style page (tabs Profile / Messaging / Voice & Character / Phone Control / Google Services / Advanced, cards Profile / Appearance / Voice / System Preferences, Settings Saved badge, input bar). The old tile grid is the "Advanced" tab, nothing removed. New Store keys: accent, glassfx, boot_start, notif_on, autosave (boot_start / notif_on / autosave only store the choice for now).
+- Builder.kt: when the API limit (429 / quota / rush) is hit the website/app builder waits and retries (up to 8 times, 40-100 s) instead of failing, and spaces calls 2.5 s apart.
+
 # v9.15 - Dashboard look upgrade (NOT compiled / NOT tested)
 - Jarvis.kt: NeonBg now glass panel (top sheen, stronger neon glow, inner edge); OrbView with spinning meridians, city-light dots, rim light, 3rd orbit ring, dark disc, voice ripples, 4-point sparkles; WaveView with glow + 64 bars; new SpinnerView.
 - MainActivity.kt: text no longer touches panel borders (jIn() padding), status pills with marks, friendlier Network thresholds (Good up to 900 ms), bigger centre/input/mic, Live Workspace green dot + spinner, filled Resume/Stop buttons, robot pops out of bottom card, glowing switches, banner (jBanner) also on Voice page.

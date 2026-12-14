@@ -469,7 +469,7 @@ class MainActivity : Activity(), Brain.UI {
         "profile" -> profile()
         "memory" -> memory()
         "display" -> display()
-        "settings" -> settingsScreen()
+        "settings" -> if (jOn()) settingsMock() else settingsScreen()
         "history" -> history()
         "viewchat" -> viewChat()
         "persona" -> choiceView(listOf("Elegant & Caring", "Playful & Sweet", "Calm & Wise", "Energetic & Fun", "Professional"), "persona", "Elegant & Caring")
@@ -2524,7 +2524,7 @@ class MainActivity : Activity(), Brain.UI {
     }
 
     private fun jPanel(r: Float = 14f): android.graphics.drawable.Drawable =
-        NeonBg(jp(r).toFloat(), dp(4).toFloat(), maxOf(1f, dp(1).toFloat()))
+        NeonBg(jp(r).toFloat(), dp(4).toFloat(), maxOf(1f, dp(1).toFloat()), animated = Store.b("anim", true))
 
     private fun jPillBg(r: Float = 8f, edge: Int? = null): android.graphics.drawable.Drawable =
         NeonBg(jp(r).toFloat(), dp(2).toFloat(), maxOf(1f, dp(1).toFloat()),
@@ -2623,7 +2623,7 @@ class MainActivity : Activity(), Brain.UI {
         val frame = FrameLayout(this).apply {
             background = NeonBg(jp(18f).toFloat(), dp(6).toFloat(), maxOf(1f, dp(1).toFloat() * 1.5f),
                 intArrayOf(0xFF22D3EE.toInt(), 0xFF6D5CFF.toInt(), 0xFFD946EF.toInt(), 0xFF22D3EE.toInt()),
-                0xFF070522.toInt(), 0xFF0B0732.toInt())
+                0xFF070522.toInt(), 0xFF0B0732.toInt(), Store.b("anim", true))
         }
         val inner = lin().apply { setPadding(jp(6f), jp(3f), jp(6f), jp(6f)) }
         inner.put(jTop(), -1, jp(42f))
@@ -2693,30 +2693,28 @@ class MainActivity : Activity(), Brain.UI {
     // ---------- sidebar ----------
     private fun jSide(): View {
         val col = lin().apply { background = jPanel(14f) }
-        val sc = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
-        val list = lin().apply { setPadding(jp(5f) + jIn(), jp(6f) + jIn(), jp(5f) + jIn(), jp(3f)) }
+        val list = lin().apply { setPadding(jp(5f) + jIn(), jp(4f) + jIn(), jp(5f) + jIn(), jp(2f)) }
         val act = jNavOf(cur)
         for (n in jNav) {
             val sel = n[0] == act
             val row = lin(false).apply {
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(jp(8f), jp(5f), jp(6f), jp(5f))
+                setPadding(jp(8f), jp(2f), jp(6f), jp(2f))
                 if (sel) background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                    intArrayOf(0xFF7C3AED.toInt(), 0xFF4F46E5.toInt(), 0xFF2563EB.toInt())).apply { cornerRadius = jp(10f).toFloat() }
+                    intArrayOf(jAccent(), 0xFF4F46E5.toInt(), 0xFF2563EB.toInt())).apply { cornerRadius = jp(10f).toFloat() }
                 isClickable = true
-                setOnClickListener { if (n[0] != cur) tab(n[0]) }
+                setOnClickListener { if (n[0] != cur) { if (n[0] == "settings") setTab = "Profile"; tab(n[0]) } }
             }
             row.put(iv(n[1], if (sel) jWhite else 0xFFB9B3DA.toInt()), jp(14f), jp(14f), r = 7)
             row.put(jt(n[2], 9.5f, if (sel) jWhite else 0xFFC9C4E6.toInt(), sel).apply { maxLines = 1 }, 0, -2, 1f)
             if (sel) row.put(jt("\u203A", 13f, jWhite, true), -2, -2)
-            list.put(row, -1, -2, b = 1)
+            list.put(row, -1, 0, 1f, b = 1)
             if (Store.b("anim", true)) {
                 row.alpha = 0f; row.translationX = -jp(10f).toFloat()
                 row.animate().alpha(1f).translationX(0f).setStartDelay(jNav.indexOf(n) * 22L).setDuration(200).start()
             }
         }
-        sc.addView(list)
-        col.put(sc, -1, 0, 1f)
+        col.put(list, -1, 0, 1f)
         val card = FrameLayout(this).apply { background = jPillBg(12f, jViolet); clipChildren = false; clipToPadding = false }
         val left = lin().apply { setPadding(jp(8f), jp(6f), jp(50f), jp(6f)); gravity = Gravity.CENTER_VERTICAL }
         val conn = lin(false).apply { gravity = Gravity.CENTER_VERTICAL }
@@ -2731,8 +2729,9 @@ class MainActivity : Activity(), Brain.UI {
         }
         left.put(jModel!!, -1, -2, t = 2)
         card.addView(left, FrameLayout.LayoutParams(-1, -1))
-        card.addView(ImageView(this).apply { setImageResource(R.drawable.mascot_robot); scaleType = ImageView.ScaleType.FIT_END },
-            FrameLayout.LayoutParams(jp(52f), jp(74f), Gravity.END or Gravity.BOTTOM).apply { bottomMargin = jp(2f); rightMargin = jp(2f) })
+        val robot = ImageView(this).apply { setImageResource(R.drawable.mascot_robot); scaleType = ImageView.ScaleType.FIT_END }
+        card.addView(robot, FrameLayout.LayoutParams(jp(52f), jp(74f), Gravity.END or Gravity.BOTTOM).apply { bottomMargin = jp(2f); rightMargin = jp(2f) })
+        if (Store.b("anim", true)) { jLoop(robot, "translationY", 0f, -jp(4f).toFloat(), 1300L); jLoop(robot, "rotation", -1.5f, 1.5f, 2100L) }
         col.put(card, -1, jp(60f), t = 2, b = 8, l = 8, r = 8)
         return col
     }
@@ -2747,7 +2746,10 @@ class MainActivity : Activity(), Brain.UI {
         }
         jSub = sub
         col.put(sub, -1, -2, t = 1)
-        col.put(OrbView(this) { power() }, -1, 0, 1f)
+        val orbBox = FrameLayout(this)
+        orbBox.addView(StarFieldView(this), FrameLayout.LayoutParams(-1, -1))
+        orbBox.addView(OrbView(this) { power() }, FrameLayout.LayoutParams(-1, -1))
+        col.put(orbBox, -1, 0, 1f)
         val wr = FrameLayout(this)
         wr.addView(WaveView(this), FrameLayout.LayoutParams(-1, -1))
         val mh = FrameLayout(this)
@@ -3011,7 +3013,7 @@ class MainActivity : Activity(), Brain.UI {
         "files" to "Documents and files made by SARA",
         "memory" to "Chats, facts and what SARA remembers",
         "hub_conn" to "Google, WhatsApp and other connections",
-        "settings" to "Control center for everything")
+        "settings" to "Customize your AI Assistant experience")
 
     private fun jPage(): View {
         val col = lin().apply { background = jPanel(14f) }
@@ -3028,6 +3030,15 @@ class MainActivity : Activity(), Brain.UI {
         if (cur == "voicepage") {
             bar.put(WaveView(this), 0, jp(30f), 1f, l = 10, r = 10)
             bar.put(jMic(), jp(34f), jp(34f))
+        } else if (cur == "settings" && jOn()) {
+            bar.put(WaveView(this), 0, jp(30f), 1f, l = 10, r = 10)
+            val tp = lin(false).apply { gravity = Gravity.CENTER_VERTICAL; background = jPillBg(12f, jAccent()); setPadding(jp(8f), jp(3f), jp(8f), jp(3f)) }
+            tp.put(iv("sliders", jAccent()), jp(16f), jp(16f), r = 6)
+            val tt = lin()
+            tt.put(jt("Total Settings", 8f, jMut).apply { maxLines = 1 })
+            tt.put(jt("12 Options", 10f, jWhite, true).apply { maxLines = 1 })
+            tp.put(tt, -2, -2)
+            bar.put(tp, -2, -2)
         } else bar.put(View(this), 0, 1, 1f)
         col.put(bar)
         col.put(screen(), -1, 0, 1f)
@@ -3036,6 +3047,327 @@ class MainActivity : Activity(), Brain.UI {
             tb.animate().alpha(1f).translationX(0f).setDuration(220).start()
         }
         return col
+    }
+
+    // =====================================================================================
+    //  SETTINGS (mockup jaisa): tabs + Profile / Appearance / Voice / System Preferences cards
+    //  Pehle wali sab settings "Advanced" tab mein hain (purani tile grid, kuch hata nahi).
+    // =====================================================================================
+    private var setTab = "Profile"
+    private var setSavedView: View? = null
+    private val jAccents = intArrayOf(0xFF8B5CF6.toInt(), 0xFF22D3EE.toInt(), 0xFFEC4899.toInt(), 0xFF34D399.toInt(), 0xFFF59E0B.toInt(), 0xFFFACC15.toInt())
+    private fun jAccent(): Int = jAccents[Store.i("accent", 0).coerceIn(0, jAccents.size - 1)]
+
+    /** view ko hamesha upar-neeche / aage-peechhe jhoomne wali halki animation (view hatne par khud ruk jati hai) */
+    private fun jLoop(v: View, prop: String, a: Float, b: Float, ms: Long) {
+        val an = ObjectAnimator.ofFloat(v, prop, a, b).apply {
+            duration = ms; repeatCount = ObjectAnimator.INFINITE; repeatMode = ObjectAnimator.REVERSE
+            interpolator = android.view.animation.AccelerateDecelerateInterpolator()
+        }
+        v.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(x: View) { if (!an.isStarted) an.start() }
+            override fun onViewDetachedFromWindow(x: View) { an.cancel() }
+        })
+    }
+
+    private fun sSaved() {
+        toast("Settings Saved!")
+        setSavedView?.let { v ->
+            v.scaleX = 0.8f; v.scaleY = 0.8f
+            v.animate().scaleX(1f).scaleY(1f).setDuration(280L).setInterpolator(android.view.animation.OvershootInterpolator()).start()
+        }
+    }
+
+    private fun sTabs(): View {
+        val tabs = listOf(
+            arrayOf("Profile", "user", ""), arrayOf("Messaging", "chat", ""), arrayOf("Voice & Character", "mic", ""),
+            arrayOf("Phone Control", "phone", ""), arrayOf("Google Services", "globe", ""), arrayOf("Advanced", "gear", ""))
+        val hs = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+        val row = lin(false).apply { setPadding(jp(8f), jp(3f), jp(8f), jp(3f)) }
+        for ((i, t) in tabs.withIndex()) {
+            val sel = t[0] == setTab
+            val pill = lin(false).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(jp(10f), jp(5f), jp(12f), jp(5f))
+                background = if (sel) GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(jAccent(), 0xFF4F46E5.toInt(), 0xFF2563EB.toInt())).apply { cornerRadius = jp(14f).toFloat() }
+                    else jPillBg(14f, 0xFF4B5BD6.toInt())
+                isClickable = true
+                setOnClickListener { if (t[2].isEmpty()) { setTab = t[0]; render(false) } else go(t[2]) }
+            }
+            pill.put(iv(t[1], if (sel) jWhite else 0xFFC4C0E8.toInt()), jp(13f), jp(13f), r = 5)
+            pill.put(jt(t[0], 9f, if (sel) jWhite else 0xFFD8D3F2.toInt(), sel).apply { maxLines = 1 }, -2, -2)
+            row.put(pill, -2, -2, r = 5)
+            if (Store.b("anim", true)) {
+                pill.alpha = 0f; pill.translationY = -jp(6f).toFloat()
+                pill.animate().alpha(1f).translationY(0f).setStartDelay(i * 40L).setDuration(200L).start()
+            }
+        }
+        hs.addView(row)
+        return hs
+    }
+
+    private fun sCard(icon: String, title: String, sub: String, c: Int): LinearLayout {
+        val card = lin().apply {
+            background = NeonBg(jp(14f).toFloat(), dp(4).toFloat(), maxOf(1f, dp(1).toFloat()),
+                intArrayOf(c, 0xFF6D5CFF.toInt(), 0xFFD946EF.toInt()), 0xF00B0A2C.toInt(), 0xF0150E40.toInt(), Store.b("anim", true))
+            setPadding(jp(8f) + jIn(), jp(6f) + jIn(), jp(8f) + jIn(), jp(6f) + jIn())
+        }
+        val h = lin(false).apply { gravity = Gravity.CENTER_VERTICAL }
+        h.put(iv(icon, c), jp(20f), jp(20f), r = 7)
+        val tl = lin()
+        tl.put(jt(title, 11.5f, jWhite, true).apply { maxLines = 1 })
+        tl.put(jt(sub, 8f, jMut).apply { maxLines = 1 })
+        h.put(tl, 0, -2, 1f)
+        card.put(h, -1, -2, b = 5)
+        return card
+    }
+
+    private fun sField(icon: String, label: String, value: String, right: String, click: () -> Unit): View {
+        val r = lin(false).apply { gravity = Gravity.CENTER_VERTICAL }
+        val ib = FrameLayout(this).apply { background = jPillBg(10f, jViolet) }
+        ib.addView(iv(icon, 0xFFC4A1FF.toInt()), FrameLayout.LayoutParams(jp(13f), jp(13f), Gravity.CENTER))
+        r.put(ib, jp(24f), jp(24f), r = 6)
+        val col = lin()
+        col.put(jt(label, 8f, jMut).apply { maxLines = 1 })
+        val v = lin(false).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            background = jPillBg(8f, 0xFF3B4BA8.toInt())
+            setPadding(jp(7f), jp(3f), jp(7f), jp(3f))
+            isClickable = true
+            setOnClickListener { click() }
+        }
+        v.put(jt(if (value.isBlank()) "-" else value, 10f, jWhite, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }, 0, -2, 1f)
+        v.put(jt(right, 10f, 0xFFC4A1FF.toInt(), true), -2, -2, l = 4)
+        col.put(v, -1, -2, t = 1)
+        r.put(col, 0, -2, 1f)
+        return r
+    }
+
+    private fun sSwitch(icon: String, title: String, sub: String, key: String, def: Boolean, c: Int, after: (Boolean) -> Unit): View {
+        val r = lin(false).apply { gravity = Gravity.CENTER_VERTICAL }
+        r.put(iv(icon, c), jp(16f), jp(16f), r = 7)
+        val t = lin()
+        t.put(jt(title, 9.5f, jWhite, true).apply { maxLines = 1 })
+        if (sub.isNotEmpty()) t.put(jt(sub, 7.5f, jMut).apply { maxLines = 1 })
+        r.put(t, 0, -2, 1f)
+        val sw = Switch(this).apply {
+            isChecked = Store.b(key, def)
+            val st = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
+            thumbTintList = android.content.res.ColorStateList(st, intArrayOf(0xFFFFFFFF.toInt(), 0xFFB9B3DA.toInt()))
+            trackTintList = android.content.res.ColorStateList(st, intArrayOf(0xFF3B82F6.toInt(), 0x66FFFFFF))
+            setOnCheckedChangeListener { _, v -> Store.put(key, v); after(v) }
+        }
+        r.put(sw, -2, -2, l = 4)
+        return r
+    }
+
+    private fun sSeg(options: List<Array<String>>, selected: String, onPick: (String) -> Unit): View {
+        val row = lin(false)
+        for ((i, o) in options.withIndex()) {
+            val sel = o[0] == selected
+            val pill = lin(false).apply {
+                gravity = Gravity.CENTER
+                setPadding(jp(4f), jp(4f), jp(4f), jp(4f))
+                background = if (sel) NeonBg(jp(10f).toFloat(), dp(2).toFloat(), maxOf(1f, dp(1).toFloat()), intArrayOf(jAccent(), 0xFFD946EF.toInt()), 0xF02A1470.toInt(), 0xF03A1B8A.toInt())
+                    else jPillBg(10f, 0xFF3B4BA8.toInt())
+                isClickable = true
+                setOnClickListener { onPick(o[0]) }
+            }
+            pill.put(iv(o[1], if (sel) jWhite else jMut), jp(12f), jp(12f), r = 3)
+            pill.put(jt(o[0], 8.5f, if (sel) jWhite else jMut, sel).apply { maxLines = 1 }, -2, -2)
+            row.put(pill, 0, -2, 1f, l = if (i == 0) 0 else 3)
+        }
+        return row
+    }
+
+    private fun sProfileCard(): View {
+        val card = sCard("user", "Profile Settings", "Manage your personal information", jAccent())
+        val top = lin(false).apply { gravity = Gravity.CENTER_VERTICAL }
+        val av = FrameLayout(this).apply { clipChildren = false }
+        av.addView(avatarView(true), FrameLayout.LayoutParams(jp(64f), jp(64f), Gravity.CENTER))
+        av.addView(circleIcon("camera", 22) { go("avatar") }, FrameLayout.LayoutParams(jp(22f), jp(22f), Gravity.END or Gravity.BOTTOM))
+        top.put(av, jp(72f), jp(72f), r = 6)
+        val f = lin()
+        f.put(sField("user", "Your Name", brand(), "\u270E") {
+            ask("Dashboard / assistant ka naam (khali = Mehar Jarvis AI)", Store.s("brand")) { Store.put("brand", it.trim()); render(false) }
+        })
+        f.put(sField("star", "Your Nickname", name(), "\u270E") {
+            ask("Nickname (jis naam se bulate ho)", name()) { if (it.isNotBlank()) Store.put("name", it.trim()); render(false) }
+        }, t = 4)
+        f.put(sField("globe", "Preferred Language", Store.s("lang", "Urdu"), "\u25BE") {
+            chooseSetting("Preferred Language", "lang", "Urdu", listOf("Urdu", "Hinglish", "Hindi", "English"), "Urdu")
+        }, t = 4)
+        top.put(f, 0, -2, 1f)
+        card.put(top)
+        val br = lin(false).apply { gravity = Gravity.CENTER_VERTICAL }
+        br.put(jt("\u21BA  Reset", 9.5f, 0xFFE0DCF5.toInt(), true).apply {
+            gravity = Gravity.CENTER; maxLines = 1
+            background = jPillBg(10f, 0xFF3B4BA8.toInt()); setPadding(jp(8f), jp(6f), jp(8f), jp(6f)); isClickable = true
+            setOnClickListener { confirm("Naam, nickname aur zabaan default par wapas aa jayenge. Chats/memory nahi mitengi. Pakka?") { Store.put("brand", ""); Store.put("name", "SARA"); Store.put("lang", "Urdu"); render(false) } }
+        }, 0, -2, 1f, r = 4)
+        br.put(jt("\u2713  Save Changes", 9.5f, jWhite, true).apply {
+            gravity = Gravity.CENTER; maxLines = 1
+            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(jAccent(), 0xFF3B82F6.toInt())).apply { cornerRadius = jp(10f).toFloat() }
+            setPadding(jp(8f), jp(6f), jp(8f), jp(6f)); isClickable = true
+            setOnClickListener { sSaved() }
+        }, 0, -2, 1.5f)
+        card.put(br, -1, -2, t = 6)
+        return card
+    }
+
+    private fun sLookCard(): View {
+        val card = sCard("palette", "Appearance Settings", "Customize the look & feel", 0xFFEC4899.toInt())
+        val r1 = lin(false)
+        val a = lin()
+        a.put(jt("Theme Mode", 9f, jWhite, true).apply { maxLines = 1 })
+        a.put(sSeg(listOf(arrayOf("Auto", "auto"), arrayOf("Light", "sun"), arrayOf("Dark", "moon")), Store.s("theme", "Dark")) { Store.put("theme", it); render(false) }, t = 3)
+        r1.put(a, 0, -2, 1.5f, r = 6)
+        val b = lin()
+        b.put(jt("Accent Color", 9f, jWhite, true).apply { maxLines = 1 })
+        val sw = lin(false).apply { gravity = Gravity.CENTER_VERTICAL }
+        for ((i, c) in jAccents.withIndex()) {
+            val sel = Store.i("accent", 0) == i
+            val dot = View(this).apply {
+                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(c); if (sel) setStroke(maxOf(2, dp(2)), jWhite) }
+                isClickable = true
+                setOnClickListener { Store.put("accent", i); render(false) }
+            }
+            sw.put(dot, jp(if (sel) 18f else 14f), jp(if (sel) 18f else 14f), r = 4)
+        }
+        b.put(sw, -1, jp(22f), t = 3)
+        r1.put(b, 0, -2, 1f)
+        card.put(r1)
+        card.put(jt("Jarvis dashboard hamesha dark rehta hai; Light/Auto purane screens par chalta hai.", 7f, jMut).apply { maxLines = 2 }, -1, -2, t = 2)
+        val r2 = lin(false).apply { gravity = Gravity.CENTER_VERTICAL }
+        val l = lin()
+        l.put(sSwitch("sparkle", "Animations", "Enable best animations", "anim", true, jAccent()) { render(false) })
+        l.put(sSwitch("palette", "Glass Effects", "Enable glass effects", "glassfx", true, 0xFFEC4899.toInt()) { render(false) }, t = 5)
+        r2.put(l, 0, -2, 1.3f, r = 6)
+        val pv = FrameLayout(this).apply {
+            background = NeonBg(jp(10f).toFloat(), dp(2).toFloat(), maxOf(1f, dp(1).toFloat()), intArrayOf(jAccent(), 0xFFD946EF.toInt()), 0xF0070522.toInt(), 0xF00B0732.toInt(), Store.b("anim", true))
+        }
+        pv.addView(WaveView(this), FrameLayout.LayoutParams(-1, -1).apply { setMargins(jp(6f), jp(6f), jp(6f), jp(14f)) })
+        pv.addView(jt("\u25C9 Live Preview", 7.5f, jWhite, true).apply { maxLines = 1; gravity = Gravity.CENTER },
+            FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { bottomMargin = jp(3f) })
+        r2.put(pv, 0, jp(52f), 1f)
+        card.put(r2, -1, -2, t = 6)
+        return card
+    }
+
+    private fun sVoiceCard(): View {
+        val card = sCard("mic", "Voice Settings", "Adjust your voice assistant", jCyan)
+        val r = lin(false)
+        r.put(sField("volume", "Voice", Store.s("voice", "Aoede"), "\u25BE") {
+            chooseSetting("Awaaz (Voice)", "voice", "Aoede", voices, "Aoede")
+        }, 0, -2, 1f, r = 5)
+        r.put(sField("heart", "Voice Style", Store.s("emotion", "Playful Friend"), "\u25BE") {
+            chooseSetting("Voice / Emotion Style", "emotion", "Playful Friend", emotions, "Playful Friend")
+        }, 0, -2, 1f)
+        card.put(r)
+        val b = lin(false).apply { gravity = Gravity.CENTER_VERTICAL }
+        b.put(WaveView(this), 0, jp(30f), 1f, r = 6)
+        b.put(jt("\u25B6  Test Voice", 9.5f, jWhite, true).apply {
+            gravity = Gravity.CENTER; maxLines = 1
+            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0xFF8B5CF6.toInt(), 0xFF3B82F6.toInt())).apply { cornerRadius = jp(10f).toFloat() }
+            setPadding(jp(12f), jp(6f), jp(12f), jp(6f)); isClickable = true
+            setOnClickListener { if (Brain.active) { sendChat("Awaaz test: ek chhoti si pyari line bolo."); } else power() }
+        }, -2, -2)
+        card.put(b, -1, -2, t = 6)
+        return card
+    }
+
+    private fun sSystemCard(): View {
+        val card = sCard("gear", "System Preferences", "Configure system behavior", jViolet)
+        val r = lin(false).apply { gravity = Gravity.CENTER_VERTICAL }
+        val l = lin()
+        l.put(sSwitch("power", "Start with System", "", "boot_start", true, jAccent()) { })
+        l.put(sSwitch("bell", "Show Notifications", "", "notif_on", true, jAccent()) { }, t = 4)
+        l.put(sSwitch("refresh", "Auto Save Settings", "", "autosave", true, jAccent()) { }, t = 4)
+        r.put(l, 0, -2, 1.5f, r = 6)
+        val badge = lin().apply { gravity = Gravity.CENTER }
+        val ck = FrameLayout(this).apply {
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x3334D399); setStroke(maxOf(2, dp(2)), jGreen) }
+        }
+        ck.addView(iv("check", jGreen), FrameLayout.LayoutParams(jp(18f), jp(18f), Gravity.CENTER))
+        badge.put(ck, jp(36f), jp(36f))
+        badge.put(jt("Settings Saved!", 10f, jWhite, true).apply { gravity = Gravity.CENTER; maxLines = 1 }, -2, -2, t = 3)
+        badge.put(jt("Enjoy the best experience \u2665", 7.5f, jMut).apply { gravity = Gravity.CENTER; maxLines = 2 }, -2, -2, t = 1)
+        setSavedView = badge
+        if (Store.b("anim", true)) { jLoop(ck, "scaleX", 1f, 1.1f, 900L); jLoop(ck, "scaleY", 1f, 1.1f, 900L) }
+        r.put(badge, 0, -2, 1f)
+        card.put(r)
+        return card
+    }
+
+    private fun sInput(): View {
+        val ib = lin(false).apply { gravity = Gravity.CENTER_VERTICAL; background = jPillBg(14f); setPadding(jp(10f), jp(2f), jp(4f), jp(2f)) }
+        ib.put(iv("wave", jCyan), jp(16f), jp(16f), r = 6)
+        val et = EditText(this).apply {
+            hint = "Ask ${brand()} anything or speak..."; setHintTextColor(jMut); setTextColor(jWhite)
+            textSize = 11f * ju(); background = null; setSingleLine()
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            imeOptions = EditorInfo.IME_ACTION_SEND or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+            setPadding(jp(2f), jp(5f), jp(2f), jp(5f))
+        }
+        ib.put(et, 0, -2, 1f)
+        fun send() {
+            val t = et.text.toString().trim()
+            if (t.isEmpty()) return
+            if (jTaskCmd(t)) { et.setText(""); return }
+            if (sendChat(t)) { et.setText(""); if (cur != "chat") go("chat") }
+        }
+        et.setOnEditorActionListener { _, _, _ -> send(); true }
+        val sb = FrameLayout(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF8B5CF6.toInt(), 0xFF3B82F6.toInt())).apply { shape = GradientDrawable.OVAL }
+            isClickable = true; setOnClickListener { send() }
+        }
+        sb.addView(iv("send", jWhite), FrameLayout.LayoutParams(jp(15f), jp(15f), Gravity.CENTER))
+        ib.put(sb, jp(29f), jp(29f))
+        return ib
+    }
+
+    private fun settingsMock(): View {
+        setSavedView = null
+        val root = lin()
+        root.put(sTabs(), -1, -2, t = 2)
+        if (setTab == "Advanced") {
+            root.put(settingsScreen(), -1, 0, 1f)
+            return root
+        }
+        if (setTab == "Messaging" || setTab == "Voice & Character" || setTab == "Phone Control" || setTab == "Google Services") {
+            val old = gridMode
+            val v = try {
+                gridMode = setTab == "Voice & Character" || setTab == "Phone Control"
+                when (setTab) {
+                    "Messaging" -> waScreen()
+                    "Voice & Character" -> hubVoice()
+                    "Phone Control" -> setPhone()
+                    else -> googleScreen()
+                }
+            } finally { gridMode = old }
+            root.put(v, -1, 0, 1f)
+            return root
+        }
+        val sc = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
+        val cols = lin(false).apply { setPadding(dp(8), dp(2), dp(8), dp(4)) }
+        val left = lin()
+        val right = lin()
+        left.put(sProfileCard(), -1, -2, b = 5)
+        left.put(sVoiceCard(), -1, -2)
+        right.put(sLookCard(), -1, -2, b = 5)
+        right.put(sSystemCard(), -1, -2)
+        cols.put(left, 0, -2, 1f, r = 3)
+        cols.put(right, 0, -2, 1f, l = 3)
+        sc.addView(cols)
+        if (Store.b("anim", true)) {
+            for (v in listOf(left, right)) {
+                v.alpha = 0f; v.translationY = jp(10f).toFloat()
+                v.animate().alpha(1f).translationY(0f).setDuration(240L).start()
+            }
+        }
+        root.put(sc, -1, 0, 1f)
+        root.put(sInput(), -1, jp(36f), t = 2, b = 6, l = 8, r = 8)
+        return root
     }
 
     // ---------- Settings (landscape grid) ----------
@@ -3121,7 +3453,7 @@ class MainActivity : Activity(), Brain.UI {
     // ---------- Settings pages: bina scroll ka grid (Row list ko tiles mein badalta hai) ----------
     private fun jRowsGrid(rows: List<Row>): View {
         val n = rows.size
-        val cols = when { n <= 3 -> 3; n <= 8 -> 4; else -> 5 }
+        val cols = when { n <= 3 -> 3; n <= 16 -> 4; else -> 5 }
         val nrows = (n + cols - 1) / cols
         val root = lin().apply { setPadding(dp(8), dp(4), dp(8), dp(8)) }
         var order = 0
@@ -3147,10 +3479,10 @@ class MainActivity : Activity(), Brain.UI {
                 if (r.sub.isNotEmpty()) {
                     if (r.sw == null && r.act != null) {
                         lab.put(jt(r.sub + "  \u25BE", 8f, 0xFFE0DCF5.toInt()).apply {
-                            background = jPillBg(8f); setPadding(jp(6f), jp(2f), jp(6f), jp(2f)); maxLines = 1
+                            background = jPillBg(8f); setPadding(jp(6f), jp(2f), jp(6f), jp(2f)); maxLines = 2
                             ellipsize = android.text.TextUtils.TruncateAt.END
                         }, -2, -2, t = 3)
-                    } else lab.put(jt(r.sub, 7.5f, jMut).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }, -2, -2, t = 1)
+                    } else lab.put(jt(r.sub, 7.5f, jMut).apply { maxLines = 3; ellipsize = android.text.TextUtils.TruncateAt.END }, -2, -2, t = 1)
                 }
                 box.put(lab, 0, -2, 1f)
                 if (r.sw != null) {
