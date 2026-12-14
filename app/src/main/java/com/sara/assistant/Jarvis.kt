@@ -36,6 +36,9 @@ class OrbView(ctx: Context, private val onTap: () -> Unit) : View(ctx) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val star = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val mic = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val oval = RectF()
     private val mf = FloatArray(2)
     private var amp = 0f
     private val t0 = System.nanoTime()
@@ -43,53 +46,75 @@ class OrbView(ctx: Context, private val onTap: () -> Unit) : View(ctx) {
     private var cy = 0f
     private var rr = 0f
     private var glow: RadialGradient? = null
-    private var core: RadialGradient? = null
+    private var sphere: RadialGradient? = null
     private var sweep: SweepGradient? = null
     private val rnd = java.util.Random(7)
     private val stars = Array(46) { floatArrayOf(rnd.nextFloat() * 6.2832f, 0.55f + rnd.nextFloat() * 0.75f, 0.6f + rnd.nextFloat() * 1.6f, 0.05f + rnd.nextFloat() * 0.25f) }
 
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
-        cx = w / 2f; cy = h / 2f; rr = min(w, h) * 0.46f
+        cx = w / 2f; cy = h / 2f; rr = min(w, h) * 0.48f
         if (rr <= 0f) return
-        glow = RadialGradient(cx, cy, rr * 1.3f, intArrayOf(0x00000000, 0x44A855F7, 0x2260A5FA, 0x00000000), floatArrayOf(0f, 0.62f, 0.82f, 1f), Shader.TileMode.CLAMP)
-        core = RadialGradient(cx - rr * 0.12f, cy - rr * 0.16f, rr * 0.55f,
-            intArrayOf(0xFFEDE0FF.toInt(), 0xFFB57BFF.toInt(), 0xFF6D28D9.toInt(), 0xFF2A0F66.toInt()), floatArrayOf(0f, 0.3f, 0.7f, 1f), Shader.TileMode.CLAMP)
-        sweep = SweepGradient(cx, cy, intArrayOf(0xFF8B5CF6.toInt(), 0xFFE879F9.toInt(), 0xFF22D3EE.toInt(), 0xFF60A5FA.toInt(), 0xFF8B5CF6.toInt()), null)
+        val sr = rr * 0.62f
+        glow = RadialGradient(cx, cy, rr * 1.25f, intArrayOf(0x00000000, 0x555B3CFF, 0x2222D3EE, 0x00000000), floatArrayOf(0f, 0.55f, 0.8f, 1f), Shader.TileMode.CLAMP)
+        sphere = RadialGradient(cx - sr * 0.3f, cy - sr * 0.35f, sr * 1.35f,
+            intArrayOf(0xFFBFE9FF.toInt(), 0xFF5B8CFF.toInt(), 0xFF4B2BD6.toInt(), 0xFF14104A.toInt()), floatArrayOf(0f, 0.32f, 0.72f, 1f), Shader.TileMode.CLAMP)
+        sweep = SweepGradient(cx, cy, intArrayOf(0xFFF472B6.toInt(), 0xFFA855F7.toInt(), 0xFF22D3EE.toInt(), 0xFF60A5FA.toInt(), 0xFFF472B6.toInt()), null)
+    }
+
+    private fun orbit(c: Canvas, rx: Float, ry: Float, rot: Float, from: Float, sw: Float, wd: Float) {
+        c.save()
+        c.rotate(rot, cx, cy)
+        oval.set(cx - rx, cy - ry, cx + rx, cy + ry)
+        ring.shader = sweep
+        for (k in 0..2) {
+            ring.strokeWidth = wd * (3.4f - k * 1.2f)
+            ring.alpha = if (k == 0) 40 else if (k == 1) 95 else 255
+            c.drawArc(oval, from, sw, false, ring)
+        }
+        ring.shader = null
+        c.restore()
     }
 
     override fun onDraw(c: Canvas) {
         if (rr <= 0f) return
         val t = (System.nanoTime() - t0) / 1e9f
         try { Brain.mouth(mf) } catch (_: Throwable) { mf[0] = 0f }
-        val target = mf[0].coerceIn(0f, 1f)
-        amp += (target - amp) * 0.25f
+        amp += (mf[0].coerceIn(0f, 1f) - amp) * 0.25f
         val live = Brain.active
-        val breathe = 1f + (if (live) 0.025f else 0.012f) * sin(t * (if (live) 2.6f else 1.3f)) + 0.07f * amp
+        val breathe = 1f + (if (live) 0.025f else 0.012f) * sin(t * (if (live) 2.6f else 1.3f)) + 0.06f * amp
+        val sr = rr * 0.62f
+        val wd = rr * 0.014f
         c.save()
         c.scale(breathe, breathe, cx, cy)
-        // bahar ki glow
-        p.shader = glow; c.drawCircle(cx, cy, rr * 1.3f, p); p.shader = null
-        // ghoomte hue swirl rings
-        ring.shader = sweep
-        for (i in 0 until 6) {
-            val rad = rr * (0.98f - i * 0.085f)
-            val sq = 0.82f + 0.12f * sin(t * 0.7f + i)
-            val spin = t * (14f + i * 9f) * (if (i % 2 == 0) 1f else -1f)
-            c.save()
-            c.rotate(spin + i * 37f, cx, cy)
-            ring.strokeWidth = rr * (0.035f + 0.012f * (i % 3))
-            ring.alpha = (150 + 18 * (5 - i)).coerceAtMost(255)
-            c.drawArc(RectF(cx - rad, cy - rad * sq, cx + rad, cy + rad * sq), 0f, 250f + 22f * i, false, ring)
-            c.restore()
+        p.shader = glow; c.drawCircle(cx, cy, rr * 1.25f, p); p.shader = null
+        val wob = 3f * sin(t * 0.8f)
+        // orbit ka peechhla hissa
+        orbit(c, rr * 1.0f, rr * 0.30f, -9f + wob, 180f, 180f, wd)
+        orbit(c, rr * 0.9f, rr * 0.24f, 13f - wob, 180f, 180f, wd)
+        // globe
+        p.shader = sphere; c.drawCircle(cx, cy, sr, p); p.shader = null
+        line.strokeWidth = rr * 0.006f; line.color = 0x44FFFFFF
+        for (f in floatArrayOf(0.38f, 0.72f)) {
+            oval.set(cx - sr * f, cy - sr, cx + sr * f, cy + sr); c.drawOval(oval, line)
+            oval.set(cx - sr, cy - sr * f, cx + sr, cy + sr * f); c.drawOval(oval, line)
         }
-        ring.shader = null
-        // andar ka gola
-        val cr = rr * (0.50f + 0.03f * amp)
-        p.shader = core; c.drawCircle(cx, cy, cr, p); p.shader = null
-        p.style = Paint.Style.STROKE; p.strokeWidth = rr * 0.02f; p.color = 0x99E9D5FF.toInt()
-        c.drawCircle(cx, cy, cr, p); p.style = Paint.Style.FILL
-        // andar ka chhota gola (spiral jaisa)
-        p.color = 0x55FFFFFF; c.drawCircle(cx - cr * 0.28f, cy - cr * 0.32f, cr * 0.22f, p)
+        line.strokeWidth = rr * 0.012f; line.color = 0x88BFE9FF.toInt()
+        oval.set(cx - sr, cy - sr, cx + sr, cy + sr); c.drawOval(oval, line)
+        // orbit ka agla hissa
+        orbit(c, rr * 1.0f, rr * 0.30f, -9f + wob, 0f, 180f, wd)
+        orbit(c, rr * 0.9f, rr * 0.24f, 13f - wob, 0f, 180f, wd)
+        // mic
+        val ms = sr * 0.62f * (1f + 0.08f * amp)
+        mic.style = Paint.Style.FILL; mic.color = 0xFFEAF6FF.toInt()
+        oval.set(cx - ms * 0.32f, cy - ms * 0.95f, cx + ms * 0.32f, cy + ms * 0.12f)
+        c.drawRoundRect(oval, ms * 0.32f, ms * 0.32f, mic)
+        mic.style = Paint.Style.STROKE; mic.strokeWidth = ms * 0.05f; mic.color = 0x8814104A.toInt()
+        for (k in 0..2) { val y = cy - ms * 0.7f + k * ms * 0.2f; c.drawLine(cx - ms * 0.2f, y, cx + ms * 0.2f, y, mic) }
+        mic.strokeWidth = ms * 0.09f; mic.strokeCap = Paint.Cap.ROUND; mic.color = 0xFFEAF6FF.toInt()
+        oval.set(cx - ms * 0.55f, cy - ms * 0.62f, cx + ms * 0.55f, cy + ms * 0.32f)
+        c.drawArc(oval, 0f, 180f, false, mic)
+        c.drawLine(cx, cy + ms * 0.32f, cx, cy + ms * 0.62f, mic)
+        c.drawLine(cx - ms * 0.3f, cy + ms * 0.62f, cx + ms * 0.3f, cy + ms * 0.62f, mic)
         c.restore()
         // sitare
         for (s in stars) {
@@ -118,8 +143,8 @@ class WaveView(ctx: Context) : View(ctx) {
 
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
         shader = LinearGradient(0f, 0f, w.toFloat(), 0f,
-            intArrayOf(0xFFF472B6.toInt(), 0xFFFB7185.toInt(), 0xFF22D3EE.toInt(), 0xFF22D3EE.toInt(), 0xFF60A5FA.toInt(), 0xFFA78BFA.toInt()),
-            floatArrayOf(0f, 0.2f, 0.42f, 0.58f, 0.78f, 1f), Shader.TileMode.CLAMP)
+            intArrayOf(0xFFFF3DDC.toInt(), 0xFFC026D3.toInt(), 0xFF8B5CF6.toInt(), 0xFF22D3EE.toInt(), 0xFF22D3EE.toInt(), 0xFF3B82F6.toInt(), 0xFF6366F1.toInt()),
+            floatArrayOf(0f, 0.18f, 0.38f, 0.55f, 0.62f, 0.8f, 1f), Shader.TileMode.CLAMP)
     }
 
     override fun onDraw(c: Canvas) {
@@ -220,5 +245,85 @@ class HeartView(ctx: Context) : View(ctx) {
         c.drawCircle(cx - s * 0.5f, cy - s * 0.35f, s * 0.13f, p)
         c.restore()
         postInvalidateDelayed(33)
+    }
+}
+
+/** Neon panel: gehra neela fill + rang-birangi (cyan -> neela -> magenta) chamakti border, glow andar hi rehta hai. */
+class NeonBg(
+    private val radius: Float,
+    private val glow: Float,
+    private val stroke: Float,
+    private val colors: IntArray = intArrayOf(0xFF22D3EE.toInt(), 0xFF6D5CFF.toInt(), 0xFFD946EF.toInt()),
+    private val fill0: Int = 0xF00B0A2C.toInt(),
+    private val fill1: Int = 0xF0150E40.toInt()
+) : android.graphics.drawable.Drawable() {
+    private val fp = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val sp = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val rf = RectF()
+
+    override fun onBoundsChange(b: Rect) {
+        val inset = glow * 0.8f + stroke
+        rf.set(b.left + inset, b.top + inset, b.right - inset, b.bottom - inset)
+        fp.shader = LinearGradient(0f, b.top.toFloat(), 0f, b.bottom.toFloat(), fill0, fill1, Shader.TileMode.CLAMP)
+        val cols = if (colors.size >= 2) colors else intArrayOf(colors[0], colors[0])
+        sp.shader = LinearGradient(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat(), cols, null, Shader.TileMode.CLAMP)
+    }
+
+    override fun draw(c: Canvas) {
+        if (rf.isEmpty) return
+        c.drawRoundRect(rf, radius, radius, fp)
+        val mult = floatArrayOf(3.4f, 2.2f, 1.2f)
+        val al = intArrayOf(26, 55, 100)
+        for (k in 0..2) {
+            sp.strokeWidth = stroke + glow * 0.4f * mult[k]
+            sp.alpha = al[k]
+            c.drawRoundRect(rf, radius, radius, sp)
+        }
+        sp.strokeWidth = stroke
+        sp.alpha = 255
+        c.drawRoundRect(rf, radius, radius, sp)
+    }
+
+    override fun setAlpha(a: Int) { }
+    override fun setColorFilter(cf: ColorFilter?) { }
+    @Suppress("OVERRIDE_DEPRECATION")
+    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+}
+
+/** Card ke neeche behti neeli/jamni lehren (animated). */
+class WaveBgView(ctx: Context) : View(ctx) {
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+    private val fp = Path()
+    private val lp = Path()
+    private val t0 = System.nanoTime()
+    private val cols = intArrayOf(0xFF3B82F6.toInt(), 0xFF8B5CF6.toInt(), 0xFF22D3EE.toInt())
+
+    override fun onDraw(c: Canvas) {
+        val w = width.toFloat(); val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+        val t = (System.nanoTime() - t0) / 1e9f
+        line.strokeWidth = resources.displayMetrics.density * 1.6f
+        for (l in 0..2) {
+            fp.reset(); lp.reset()
+            val amp = h * (0.20f + 0.06f * l)
+            val base = h * (0.60f - 0.05f * l)
+            val ph = t * (0.9f + l * 0.35f) + l * 1.7f
+            fp.moveTo(0f, h)
+            var x = 0f
+            var first = true
+            while (x <= w + 6f) {
+                val y = base + sin(x / w * 6.2832f * (1.3f + l * 0.4f) + ph) * amp * (0.6f + 0.4f * sin(x / w * 3f + t))
+                fp.lineTo(x, y)
+                if (first) { lp.moveTo(x, y); first = false } else lp.lineTo(x, y)
+                x += 6f
+            }
+            fp.lineTo(w, h); fp.close()
+            fill.color = (cols[l] and 0x00FFFFFF) or 0x26000000
+            c.drawPath(fp, fill)
+            line.color = (cols[l] and 0x00FFFFFF) or 0xB0000000.toInt()
+            c.drawPath(lp, line)
+        }
+        postInvalidateDelayed(50)
     }
 }
