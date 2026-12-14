@@ -38,6 +38,7 @@ class OrbView(ctx: Context, private val onTap: () -> Unit) : View(ctx) {
     private val star = Paint(Paint.ANTI_ALIAS_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val mic = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val spark = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val oval = RectF()
     private val mf = FloatArray(2)
     private var amp = 0f
@@ -47,9 +48,15 @@ class OrbView(ctx: Context, private val onTap: () -> Unit) : View(ctx) {
     private var rr = 0f
     private var glow: RadialGradient? = null
     private var sphere: RadialGradient? = null
+    private var rim: RadialGradient? = null
+    private var disc: RadialGradient? = null
     private var sweep: SweepGradient? = null
     private val rnd = java.util.Random(7)
     private val stars = Array(46) { floatArrayOf(rnd.nextFloat() * 6.2832f, 0.55f + rnd.nextFloat() * 0.75f, 0.6f + rnd.nextFloat() * 1.6f, 0.05f + rnd.nextFloat() * 0.25f) }
+    // globe par ghoomti hui roshni ke nuqte: [longitude, latitude, size, rang(0/1)]
+    private val lights = Array(70) { floatArrayOf(rnd.nextFloat() * 6.2832f, (rnd.nextFloat() - 0.5f) * 2.5f, 0.5f + rnd.nextFloat() * 1.3f, rnd.nextInt(2).toFloat()) }
+    // chamakte 4-nukta sitare: [angle, distance, speed]
+    private val sparks = Array(5) { floatArrayOf(rnd.nextFloat() * 6.2832f, 0.95f + rnd.nextFloat() * 0.35f, 0.8f + rnd.nextFloat() * 0.9f) }
 
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
         cx = w / 2f; cy = h / 2f; rr = min(w, h) * 0.48f
@@ -58,6 +65,8 @@ class OrbView(ctx: Context, private val onTap: () -> Unit) : View(ctx) {
         glow = RadialGradient(cx, cy, rr * 1.25f, intArrayOf(0x00000000, 0x555B3CFF, 0x2222D3EE, 0x00000000), floatArrayOf(0f, 0.55f, 0.8f, 1f), Shader.TileMode.CLAMP)
         sphere = RadialGradient(cx - sr * 0.3f, cy - sr * 0.35f, sr * 1.35f,
             intArrayOf(0xFFBFE9FF.toInt(), 0xFF5B8CFF.toInt(), 0xFF4B2BD6.toInt(), 0xFF14104A.toInt()), floatArrayOf(0f, 0.32f, 0.72f, 1f), Shader.TileMode.CLAMP)
+        rim = RadialGradient(cx, cy, sr, intArrayOf(0x00000000, 0x00000000, 0x5522D3EE, 0xCCAEE8FF.toInt()), floatArrayOf(0f, 0.68f, 0.92f, 1f), Shader.TileMode.CLAMP)
+        disc = RadialGradient(cx, cy, rr * 1.15f, intArrayOf(0x00000000, 0x33000010, 0x4410083A, 0x00000000), floatArrayOf(0.55f, 0.75f, 0.92f, 1f), Shader.TileMode.CLAMP)
         sweep = SweepGradient(cx, cy, intArrayOf(0xFFF472B6.toInt(), 0xFFA855F7.toInt(), 0xFF22D3EE.toInt(), 0xFF60A5FA.toInt(), 0xFFF472B6.toInt()), null)
     }
 
@@ -87,22 +96,57 @@ class OrbView(ctx: Context, private val onTap: () -> Unit) : View(ctx) {
         c.save()
         c.scale(breathe, breathe, cx, cy)
         p.shader = glow; c.drawCircle(cx, cy, rr * 1.25f, p); p.shader = null
+        // neeche ka gehra elliptical disc (target picture jaisa)
+        c.save(); c.scale(1f, 0.34f, cx, cy + rr * 0.55f)
+        p.shader = disc; c.drawCircle(cx, cy + rr * 0.55f, rr * 1.15f, p); p.shader = null
+        c.restore()
+        // awaaz ki lehrein (ripple): live ho to bahar ki taraf phailti hain
+        if (live) {
+            line.strokeWidth = rr * 0.008f
+            for (i in 0..1) {
+                val ph = ((t * 0.55f + i * 0.5f) % 1f)
+                line.color = ((((1f - ph) * (90f + 120f * amp)).toInt().coerceIn(0, 255)) shl 24) or 0x0022D3EE
+                c.drawCircle(cx, cy, sr * (1.02f + ph * 0.55f), line)
+            }
+        }
         val wob = 3f * sin(t * 0.8f)
         // orbit ka peechhla hissa
         orbit(c, rr * 1.0f, rr * 0.30f, -9f + wob, 180f, 180f, wd)
         orbit(c, rr * 0.9f, rr * 0.24f, 13f - wob, 180f, 180f, wd)
+        orbit(c, rr * 1.1f, rr * 0.36f, 26f + wob, 180f, 180f, wd * 0.55f)
         // globe
         p.shader = sphere; c.drawCircle(cx, cy, sr, p); p.shader = null
+        // globe ke andar ghoomti lakeerein (meridians) + fixed latitudes
+        val rot = t * 0.35f
+        for (k in 0..3) {
+            val wf = abs(cos(rot + k * 0.7854f * 1f))
+            line.strokeWidth = rr * 0.006f; line.color = ((30 + (wf * 70f).toInt()) shl 24) or 0x00FFFFFF
+            oval.set(cx - sr * wf, cy - sr, cx + sr * wf, cy + sr); c.drawOval(oval, line)
+        }
         line.strokeWidth = rr * 0.006f; line.color = 0x44FFFFFF
         for (f in floatArrayOf(0.38f, 0.72f)) {
-            oval.set(cx - sr * f, cy - sr, cx + sr * f, cy + sr); c.drawOval(oval, line)
             oval.set(cx - sr, cy - sr * f, cx + sr, cy + sr * f); c.drawOval(oval, line)
         }
+        // roshni ke nuqte (shehron ki tarah) globe par ghoomte hain
+        for (d in lights) {
+            val lon = d[0] + rot
+            val depth = cos(lon)
+            if (depth <= 0.05f) continue
+            val lat = d[1].coerceIn(-1.25f, 1.25f)
+            val x = cx + sr * cos(lat) * sin(lon)
+            val y = cy + sr * sin(lat) * 0.98f
+            star.color = if (d[3] > 0.5f) 0xFF9BE7FF.toInt() else 0xFFE9B8FF.toInt()
+            star.alpha = (depth * 210f).toInt().coerceIn(0, 255)
+            c.drawCircle(x, y, d[2] * resources.displayMetrics.density * 0.55f, star)
+        }
+        // kinare ki roshni (rim light)
+        p.shader = rim; c.drawCircle(cx, cy, sr, p); p.shader = null
         line.strokeWidth = rr * 0.012f; line.color = 0x88BFE9FF.toInt()
         oval.set(cx - sr, cy - sr, cx + sr, cy + sr); c.drawOval(oval, line)
         // orbit ka agla hissa
         orbit(c, rr * 1.0f, rr * 0.30f, -9f + wob, 0f, 180f, wd)
         orbit(c, rr * 0.9f, rr * 0.24f, 13f - wob, 0f, 180f, wd)
+        orbit(c, rr * 1.1f, rr * 0.36f, 26f + wob, 0f, 180f, wd * 0.55f)
         // mic
         val ms = sr * 0.62f * (1f + 0.08f * amp)
         mic.style = Paint.Style.FILL; mic.color = 0xFFEAF6FF.toInt()
@@ -123,6 +167,18 @@ class OrbView(ctx: Context, private val onTap: () -> Unit) : View(ctx) {
             val tw = 0.35f + 0.65f * abs(sin(t * 1.4f + s[0] * 3f))
             star.color = 0xFFFFFFFF.toInt(); star.alpha = (tw * 200).toInt()
             c.drawCircle(cx + cos(a) * d, cy + sin(a) * d, s[2] * resources.displayMetrics.density * 0.6f, star)
+        }
+        // chamakte 4-nukta sitare (sparkle)
+        for (s in sparks) {
+            val a = s[0] + t * 0.05f
+            val x = cx + cos(a) * rr * s[1] * 1.15f
+            val y = cy + sin(a) * rr * s[1] * 0.8f
+            val tw = 0.2f + 0.8f * abs(sin(t * s[2] + s[0] * 5f))
+            val len = rr * 0.07f * (0.5f + tw)
+            spark.strokeWidth = resources.displayMetrics.density * 1.1f
+            spark.color = ((tw * 255f).toInt().coerceIn(0, 255) shl 24) or 0x00DDF4FF
+            c.drawLine(x - len, y, x + len, y, spark)
+            c.drawLine(x, y - len, x, y + len, spark)
         }
         postInvalidateDelayed(33)
     }
@@ -154,25 +210,55 @@ class WaveView(ctx: Context) : View(ctx) {
         try { Brain.mouth(mf) } catch (_: Throwable) { mf[0] = 0f }
         amp += (mf[0].coerceIn(0f, 1f) - amp) * 0.3f
         val live = Brain.active
-        val n = 56
+        val n = 64
         val step = w / n
         p.shader = shader
-        p.strokeWidth = step * 0.42f
-        for (i in 0 until n) {
-            val x = (i + 0.5f) / n
-            val dist = abs(x - 0.5f) * 2f                    // 0 beech mein, 1 kinare par
-            if (dist < 0.13f) continue                         // beech mein mic button ki jagah
-            val env = sin(PI.toFloat() * (1f - dist)).coerceAtLeast(0f) * 0.85f + 0.15f
-            val w1 = sin(t * 5.2f + i * 0.55f)
-            val w2 = sin(t * 2.7f + i * 0.21f)
-            val motion = 0.5f + 0.5f * w1 * w2
-            val level = if (live) 0.10f + 0.90f * (0.25f + 0.75f * amp) else 0.07f + 0.05f * motion
-            val hh = (h * 0.5f * env * level * (0.55f + 0.45f * motion)).coerceAtLeast(h * 0.02f)
-            val px = i * step + step / 2f
-            c.drawLine(px, h / 2f - hh, px, h / 2f + hh, p)
+        for (pass in 0..1) {
+            p.strokeWidth = if (pass == 0) step * 0.85f else step * 0.38f
+            p.alpha = if (pass == 0) 55 else 255
+            for (i in 0 until n) {
+                val x = (i + 0.5f) / n
+                val dist = abs(x - 0.5f) * 2f                    // 0 beech mein, 1 kinare par
+                if (dist < 0.13f) continue                         // beech mein mic button ki jagah
+                val env = sin(PI.toFloat() * (1f - dist)).coerceAtLeast(0f) * 0.85f + 0.15f
+                val w1 = sin(t * 5.2f + i * 0.55f)
+                val w2 = sin(t * 2.7f + i * 0.21f)
+                val w3 = sin(t * 8.1f + i * 1.37f)
+                val motion = (0.5f + 0.5f * w1 * w2) * (0.8f + 0.2f * w3)
+                val level = if (live) 0.10f + 0.90f * (0.25f + 0.75f * amp) else 0.07f + 0.05f * motion
+                val hh = (h * 0.5f * env * level * (0.55f + 0.45f * motion)).coerceAtLeast(h * 0.02f)
+                val px = i * step + step / 2f
+                c.drawLine(px, h / 2f - hh, px, h / 2f + hh, p)
+            }
         }
+        p.alpha = 255
         p.shader = null
         postInvalidateDelayed(40)
+    }
+}
+
+/** Chhota ghoomta hua dotted spinner (\"Agent idle\" ke saath). */
+class SpinnerView(ctx: Context, private val color: Int) : View(ctx) {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val t0 = System.nanoTime()
+
+    override fun onDraw(c: Canvas) {
+        val w = width.toFloat(); val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+        val t = (System.nanoTime() - t0) / 1e9f
+        val cx = w / 2f; val cy = h / 2f
+        val r = min(w, h) / 2f * 0.78f
+        val n = 10
+        val head = (t * 1.4f) % 1f * n
+        for (i in 0 until n) {
+            val a = i * 2f * PI.toFloat() / n - PI.toFloat() / 2f
+            var d = head - i
+            if (d < 0f) d += n
+            val k = (1f - d / n).coerceIn(0.12f, 1f)
+            p.color = (color and 0x00FFFFFF) or ((k * 255f).toInt().coerceIn(0, 255) shl 24)
+            c.drawCircle(cx + cos(a) * r, cy + sin(a) * r, min(w, h) * 0.07f * (0.6f + k), p)
+        }
+        postInvalidateDelayed(50)
     }
 }
 
@@ -248,7 +334,7 @@ class HeartView(ctx: Context) : View(ctx) {
     }
 }
 
-/** Neon panel: gehra neela fill + rang-birangi (cyan -> neela -> magenta) chamakti border, glow andar hi rehta hai. */
+/** Neon glass panel: gehra neela fill + upar halki sheen + rang-birangi (cyan -> neela -> magenta) chamakti border, glow andar hi rehta hai. */
 class NeonBg(
     private val radius: Float,
     private val glow: Float,
@@ -258,13 +344,19 @@ class NeonBg(
     private val fill1: Int = 0xF0150E40.toInt()
 ) : android.graphics.drawable.Drawable() {
     private val fp = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val shp = Paint(Paint.ANTI_ALIAS_FLAG)
     private val sp = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val ip = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val rf = RectF()
+    private val rin = RectF()
 
     override fun onBoundsChange(b: Rect) {
         val inset = glow * 0.8f + stroke
         rf.set(b.left + inset, b.top + inset, b.right - inset, b.bottom - inset)
+        val gap = stroke * 2.4f
+        rin.set(rf.left + gap, rf.top + gap, rf.right - gap, rf.bottom - gap)
         fp.shader = LinearGradient(0f, b.top.toFloat(), 0f, b.bottom.toFloat(), fill0, fill1, Shader.TileMode.CLAMP)
+        shp.shader = LinearGradient(0f, rf.top, 0f, rf.top + (rf.height() * 0.5f).coerceAtLeast(1f), 0x2EFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP)
         val cols = if (colors.size >= 2) colors else intArrayOf(colors[0], colors[0])
         sp.shader = LinearGradient(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat(), cols, null, Shader.TileMode.CLAMP)
     }
@@ -272,16 +364,23 @@ class NeonBg(
     override fun draw(c: Canvas) {
         if (rf.isEmpty) return
         c.drawRoundRect(rf, radius, radius, fp)
-        val mult = floatArrayOf(3.4f, 2.2f, 1.2f)
-        val al = intArrayOf(26, 55, 100)
+        c.drawRoundRect(rf, radius, radius, shp)
+        val mult = floatArrayOf(4.2f, 2.8f, 1.6f)
+        val al = intArrayOf(22, 52, 110)
         for (k in 0..2) {
             sp.strokeWidth = stroke + glow * 0.4f * mult[k]
             sp.alpha = al[k]
             c.drawRoundRect(rf, radius, radius, sp)
         }
-        sp.strokeWidth = stroke
+        sp.strokeWidth = stroke * 1.25f
         sp.alpha = 255
         c.drawRoundRect(rf, radius, radius, sp)
+        // andar ki patli chamak (glass edge)
+        if (!rin.isEmpty && radius > stroke * 2.4f) {
+            ip.strokeWidth = (stroke * 0.5f).coerceAtLeast(1f)
+            ip.color = 0x1FFFFFFF
+            c.drawRoundRect(rin, radius - stroke * 2.4f, radius - stroke * 2.4f, ip)
+        }
     }
 
     override fun setAlpha(a: Int) { }

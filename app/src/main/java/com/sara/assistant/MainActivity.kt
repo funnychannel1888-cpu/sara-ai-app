@@ -2533,11 +2533,16 @@ class MainActivity : Activity(), Brain.UI {
 
     private fun jOval(c: Int): GradientDrawable = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(c) }
 
-    private fun jTwo(label: String, value: String, vc: Int): CharSequence {
-        val sp = android.text.SpannableString("$label $value")
-        sp.setSpan(android.text.style.ForegroundColorSpan(vc), label.length + 1, sp.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    private fun jTwo(label: String, value: String, vc: Int, mark: String? = null): CharSequence {
+        val pre = if (mark != null) "$mark " else ""
+        val sp = android.text.SpannableString("$pre$label $value")
+        if (mark != null) sp.setSpan(android.text.style.ForegroundColorSpan(vc), 0, mark.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        sp.setSpan(android.text.style.ForegroundColorSpan(vc), pre.length + label.length + 1, sp.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         return sp
     }
+
+    /** NeonBg ki glow ke andar ka faasla: padding mein jodte hain taake likhai border se na chipke */
+    private fun jIn(): Int = dp(5)
 
     private val jNav = listOf(
         arrayOf("home", "grid", "Dashboard"),
@@ -2621,7 +2626,7 @@ class MainActivity : Activity(), Brain.UI {
                 0xFF070522.toInt(), 0xFF0B0732.toInt())
         }
         val inner = lin().apply { setPadding(jp(6f), jp(3f), jp(6f), jp(6f)) }
-        inner.put(jTop(), -1, jp(38f))
+        inner.put(jTop(), -1, jp(42f))
         val body = lin(false)
         body.put(jSide(), 0, -1, 17f, r = 4)
         if (cur == "home") {
@@ -2653,10 +2658,10 @@ class MainActivity : Activity(), Brain.UI {
         val sp = android.text.SpannableString(b)
         val cut = b.indexOf(' ')
         if (cut > 0) sp.setSpan(android.text.style.ForegroundColorSpan(0xFFC4A1FF.toInt()), cut, b.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        tb.put(jt("", 12.5f, jWhite, true).apply { text = sp; maxLines = 1; letterSpacing = 0.03f })
+        tb.put(jt("", 13.5f, jWhite, true).apply { text = sp; maxLines = 1; letterSpacing = 0.03f })
         tb.put(jt("Your Personal AI Assistant", 7f, 0xFFD8D3F2.toInt()).apply { maxLines = 1 })
         r.put(tb, -2, -2, r = 10)
-        fun pill(edge: Int): TextView = jt("", 8.5f).apply { background = jPillBg(10f, edge); setPadding(jp(8f), jp(4f), jp(8f), jp(4f)); maxLines = 1 }
+        fun pill(edge: Int): TextView = jt("", 9f).apply { background = jPillBg(10f, edge); setPadding(jp(8f), jp(4f), jp(8f), jp(4f)); maxLines = 1 }
         jSys = pill(jGreen); r.put(jSys!!, -2, -2, r = 5)
         jSes = pill(jViolet); r.put(jSes!!, -2, -2)
         r.put(View(this), 0, 1, 1f)
@@ -2689,7 +2694,7 @@ class MainActivity : Activity(), Brain.UI {
     private fun jSide(): View {
         val col = lin().apply { background = jPanel(14f) }
         val sc = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
-        val list = lin().apply { setPadding(jp(5f), jp(6f), jp(5f), jp(3f)) }
+        val list = lin().apply { setPadding(jp(5f) + jIn(), jp(6f) + jIn(), jp(5f) + jIn(), jp(3f)) }
         val act = jNavOf(cur)
         for (n in jNav) {
             val sel = n[0] == act
@@ -2712,8 +2717,8 @@ class MainActivity : Activity(), Brain.UI {
         }
         sc.addView(list)
         col.put(sc, -1, 0, 1f)
-        val card = FrameLayout(this).apply { background = jPillBg(12f, jViolet) }
-        val left = lin().apply { setPadding(jp(8f), jp(6f), jp(44f), jp(6f)); gravity = Gravity.CENTER_VERTICAL }
+        val card = FrameLayout(this).apply { background = jPillBg(12f, jViolet); clipChildren = false; clipToPadding = false }
+        val left = lin().apply { setPadding(jp(8f), jp(6f), jp(50f), jp(6f)); gravity = Gravity.CENTER_VERTICAL }
         val conn = lin(false).apply { gravity = Gravity.CENTER_VERTICAL }
         val dot = View(this).apply { background = jOval(jGreen) }
         jDot = dot
@@ -2727,16 +2732,16 @@ class MainActivity : Activity(), Brain.UI {
         left.put(jModel!!, -1, -2, t = 2)
         card.addView(left, FrameLayout.LayoutParams(-1, -1))
         card.addView(ImageView(this).apply { setImageResource(R.drawable.mascot_robot); scaleType = ImageView.ScaleType.FIT_END },
-            FrameLayout.LayoutParams(jp(46f), jp(56f), Gravity.END or Gravity.BOTTOM))
-        col.put(card, -1, jp(58f), t = 2, b = 4, l = 5, r = 5)
+            FrameLayout.LayoutParams(jp(52f), jp(74f), Gravity.END or Gravity.BOTTOM).apply { bottomMargin = jp(2f); rightMargin = jp(2f) })
+        col.put(card, -1, jp(60f), t = 2, b = 8, l = 8, r = 8)
         return col
     }
 
     // ---------- centre (home) ----------
     private fun jCenter(): View {
-        val col = lin().apply { background = jPanel(14f); gravity = Gravity.CENTER_HORIZONTAL; setPadding(jp(8f), jp(6f), jp(8f), jp(6f)) }
-        col.put(jt("Hello, I\u2019m ${brand()}.", 16f, jWhite, true).apply { gravity = Gravity.CENTER; maxLines = 1 }, -1, -2)
-        val sub = jt("Your Personal AI Assistant.", 9.5f, jMut).apply {
+        val col = lin().apply { background = jPanel(14f); gravity = Gravity.CENTER_HORIZONTAL; setPadding(jp(8f) + jIn(), jp(6f) + jIn(), jp(8f) + jIn(), jp(6f) + jIn()) }
+        col.put(jt("Hello, I\u2019m ${brand()}.", 18f, jWhite, true).apply { gravity = Gravity.CENTER; maxLines = 1 }, -1, -2)
+        val sub = jt("Your Personal AI Assistant.", 10.5f, jWhite).apply {
             gravity = Gravity.CENTER; maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
             setOnClickListener { go("chat") }
         }
@@ -2748,8 +2753,8 @@ class MainActivity : Activity(), Brain.UI {
         val mh = FrameLayout(this)
         jMicHolder = mh
         mh.addView(jMic(), FrameLayout.LayoutParams(-1, -1))
-        wr.addView(mh, FrameLayout.LayoutParams(jp(38f), jp(38f), Gravity.CENTER))
-        col.put(wr, -1, jp(36f), t = 2)
+        wr.addView(mh, FrameLayout.LayoutParams(jp(46f), jp(46f), Gravity.CENTER))
+        col.put(wr, -1, jp(46f), t = 2)
         // input bar
         val ib = lin(false).apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -2758,7 +2763,7 @@ class MainActivity : Activity(), Brain.UI {
         }
         val et = EditText(this).apply {
             hint = "Ask ${brand()} anything or speak..."; setHintTextColor(jMut); setTextColor(jWhite)
-            textSize = 10f * ju(); background = null; setSingleLine()
+            textSize = 11f * ju(); background = null; setSingleLine()
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             imeOptions = EditorInfo.IME_ACTION_SEND or EditorInfo.IME_FLAG_NO_EXTRACT_UI
             setPadding(jp(2f), jp(5f), jp(2f), jp(5f))
@@ -2771,14 +2776,14 @@ class MainActivity : Activity(), Brain.UI {
             if (sendChat(t)) { et.setText(""); jReplyAt = System.currentTimeMillis(); jRefresh() }
         }
         et.setOnEditorActionListener { _, _, _ -> send(); true }
-        ib.put(circleIcon("chat", 26) { go("chat") }, jp(22f), jp(22f), r = 3)
+        ib.put(circleIcon("chat", 26) { go("chat") }, jp(26f), jp(26f), r = 4)
         val sb = FrameLayout(this).apply {
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF8B5CF6.toInt(), 0xFF3B82F6.toInt())).apply { shape = GradientDrawable.OVAL }
             isClickable = true; setOnClickListener { send() }
         }
-        sb.addView(iv("send", jWhite), FrameLayout.LayoutParams(jp(13f), jp(13f), Gravity.CENTER))
-        ib.put(sb, jp(24f), jp(24f))
-        col.put(ib, -1, jp(32f), t = 3)
+        sb.addView(iv("send", jWhite), FrameLayout.LayoutParams(jp(15f), jp(15f), Gravity.CENTER))
+        ib.put(sb, jp(29f), jp(29f))
+        col.put(ib, -1, jp(38f), t = 3)
         return col
     }
 
@@ -2806,7 +2811,7 @@ class MainActivity : Activity(), Brain.UI {
             isClickable = true
             setOnClickListener { power() }
         }
-        f.addView(iv(if (on) "wave" else "mic", jWhite), FrameLayout.LayoutParams(jp(18f), jp(18f), Gravity.CENTER))
+        f.addView(iv(if (on) "wave" else "mic", jWhite), FrameLayout.LayoutParams(jp(22f), jp(22f), Gravity.CENTER))
         return f
     }
 
@@ -2814,10 +2819,10 @@ class MainActivity : Activity(), Brain.UI {
     private fun jRight(): View {
         val col = lin()
         // --- Live Workspace ---
-        val lw = lin().apply { background = jPanel(14f); setPadding(jp(8f), jp(6f), jp(8f), jp(6f)) }
+        val lw = lin().apply { background = jPanel(14f); setPadding(jp(8f) + jIn(), jp(6f) + jIn(), jp(8f) + jIn(), jp(6f) + jIn()) }
         val h = lin(false).apply { gravity = Gravity.CENTER_VERTICAL }
         h.put(iv("monitor", 0xFFC4A1FF.toInt()), jp(14f), jp(14f), r = 5)
-        h.put(jt("Live Workspace", 11f, jWhite, true).apply { maxLines = 1 }, 0, -2, 1f)
+        h.put(jt("Live Workspace", 12f, jWhite, true).apply { maxLines = 1 }, 0, -2, 1f)
         h.put(jt("Browser", 8.5f, 0xFFE0DCF5.toInt()).apply {
             background = jPillBg(8f, jViolet); setPadding(jp(7f), jp(3f), jp(7f), jp(3f)); setOnClickListener { tab("browser") }
         }, -2, -2, r = 5)
@@ -2830,9 +2835,13 @@ class MainActivity : Activity(), Brain.UI {
         for (c in intArrayOf(0xFFFF5F57.toInt(), 0xFFFEBC2E.toInt(), 0xFF28C840.toInt())) strip.put(View(this).apply { background = jOval(c) }, jp(5f), jp(5f), r = 3)
         strip.put(jt("sara.local / live", 8f, 0xFFB9B3DA.toInt()).apply { maxLines = 1; setPadding(jp(6f), 0, 0, 0) }, 0, -2, 1f)
         card.put(strip)
-        jLiveTitle = jt("Agent idle", 9.5f, jWhite, true).apply { maxLines = 1 }
-        card.put(jLiveTitle!!, t = 4)
-        jLiveSub = jt("", 8.5f, 0xFFD0CBEE.toInt()).apply { maxLines = 4; ellipsize = android.text.TextUtils.TruncateAt.END }
+        val ttr = lin(false).apply { gravity = Gravity.CENTER_VERTICAL }
+        ttr.put(View(this).apply { background = jOval(jGreen) }, jp(7f), jp(7f), r = 5)
+        jLiveTitle = jt("Agent idle", 10.5f, jWhite, true).apply { maxLines = 1 }
+        ttr.put(jLiveTitle!!, 0, -2, 1f)
+        ttr.put(SpinnerView(this, 0xFFC4A1FF.toInt()), jp(15f), jp(15f))
+        card.put(ttr, t = 4)
+        jLiveSub = jt("", 9.5f, 0xFFD0CBEE.toInt()).apply { maxLines = 4; ellipsize = android.text.TextUtils.TruncateAt.END }
         card.put(jLiveSub!!, t = 3)
         jLiveBar = BarView(this, jViolet)
         card.put(jLiveBar!!, -1, jp(3f), t = 4)
@@ -2841,9 +2850,9 @@ class MainActivity : Activity(), Brain.UI {
         lw.put(cf, -1, 0, 1f, t = 4)
         col.put(lw, -1, 0, 4f)
         // --- Tasks ---
-        val tp = lin().apply { background = jPanel(14f); setPadding(jp(8f), jp(6f), jp(8f), jp(6f)) }
+        val tp = lin().apply { background = jPanel(14f); setPadding(jp(8f) + jIn(), jp(6f) + jIn(), jp(8f) + jIn(), jp(6f) + jIn()) }
         val th = lin(false).apply { gravity = Gravity.CENTER_VERTICAL }
-        th.put(jt("Current Tasks & Activity", 11f, jWhite, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }, 0, -2, 1f)
+        th.put(jt("Current Tasks & Activity", 12f, jWhite, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }, 0, -2, 1f)
         th.put(jt("+ Task", 8.5f, 0xFFE0DCF5.toInt()).apply {
             background = jPillBg(8f, jCyan); setPadding(jp(7f), jp(3f), jp(7f), jp(3f)); setOnClickListener { tab("tasks") }
         }, -2, -2)
@@ -2856,10 +2865,19 @@ class MainActivity : Activity(), Brain.UI {
         tf.addView(WaveBgView(this), FrameLayout.LayoutParams(-1, jp(44f), Gravity.BOTTOM))
         tf.addView(sc, FrameLayout.LayoutParams(-1, -1))
         tp.put(tf, -1, 0, 1f, t = 4)
-        fun btn(label: String, c: Int, click: () -> Unit): View = jt(label, 8.5f, c, true).apply {
+        fun btn(label: String, c: Int, click: () -> Unit): View = jt(label, 9.5f, c, true).apply {
             gravity = Gravity.CENTER; maxLines = 1
-            setPadding(jp(3f), jp(5f), jp(3f), jp(5f))
-            background = jPillBg(9f, c)
+            setPadding(jp(3f), jp(7f), jp(3f), jp(7f))
+            val dark: IntArray? = when (c) {
+                0xFF60A5FA.toInt() -> intArrayOf(0xFF1E3A8A.toInt(), 0xFF2563EB.toInt())
+                0xFFF87171.toInt() -> intArrayOf(0xFF7F1D1D.toInt(), 0xFFDC2626.toInt())
+                else -> null
+            }
+            if (dark == null) background = jPillBg(9f, 0xFF8B5CF6.toInt())
+            else {
+                background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, dark).apply { cornerRadius = jp(9f).toFloat(); setStroke(maxOf(1, dp(1)), c) }
+                setTextColor(jWhite)
+            }
             isClickable = true; setOnClickListener { click() }
         }
         val br = lin(false)
@@ -2899,8 +2917,8 @@ class MainActivity : Activity(), Brain.UI {
     private fun jRefresh() {
         if (!jOn() || isFinishing) return
         val net = netOnline()
-        jSys?.text = jTwo("System:", if (net) "Online" else "Offline", if (net) jGreen else jRed)
-        jSes?.text = jTwo("Session:", if (Brain.active) "LIVE VOICE" else "Standby", if (Brain.active) jGreen else jMut)
+        jSys?.text = jTwo("System:", if (net) "Online" else "Offline", if (net) jGreen else jRed, "\u25CF")
+        jSes?.text = jTwo("Session:", if (Brain.active) "LIVE VOICE" else "Standby", if (Brain.active) jGreen else jViolet, "\u26A1\uFE0E")
         val keys = (if (Store.s("key").isNotBlank()) 1 else 0) + (if (Store.s("or_key").isNotBlank()) 1 else 0)
         jApiV?.text = "$keys/2"; jApiBar?.frac = keys / 2f
         val rt = Runtime.getRuntime()
@@ -2921,12 +2939,13 @@ class MainActivity : Activity(), Brain.UI {
         }
         val ms = jPingMs
         jNet?.text = when {
-            !net -> jTwo("Network:", "Offline", jRed)
-            ms == -2L -> jTwo("Network:", "Checking...", jMut)
-            ms < 0L -> jTwo("Network:", "No reply", jRed)
-            ms < 150L -> jTwo("Network:", "Optimal (${ms}ms)", jGreen)
-            ms < 500L -> jTwo("Network:", "Good (${ms}ms)", jAmber)
-            else -> jTwo("Network:", "Slow (${ms}ms)", jRed)
+            !net -> jTwo("Network:", "Offline", jRed, "\u25CF")
+            ms == -2L -> jTwo("Network:", "Checking...", jMut, "\u25CF")
+            ms < 0L -> jTwo("Network:", "No reply", jRed, "\u25CF")
+            ms < 250L -> jTwo("Network:", "Optimal (${ms}ms)", jGreen, "\u25CF")
+            ms < 900L -> jTwo("Network:", "Good (${ms}ms)", jGreen, "\u25CF")
+            ms < 1800L -> jTwo("Network:", "Fair (${ms}ms)", jAmber, "\u25CF")
+            else -> jTwo("Network:", "Slow (${ms}ms)", jRed, "\u25CF")
         }
         val ok = net && keys > 0
         jDot?.background = jOval(if (ok) jGreen else jRed)
@@ -2996,7 +3015,7 @@ class MainActivity : Activity(), Brain.UI {
 
     private fun jPage(): View {
         val col = lin().apply { background = jPanel(14f) }
-        val bar = lin(false).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(jp(10f), jp(6f), jp(10f), jp(2f)) }
+        val bar = lin(false).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(jp(10f) + jIn(), jp(6f) + jIn(), jp(10f) + jIn(), jp(2f)) }
         if (stack.isNotEmpty()) bar.put(circleIcon("back", 26) { back() }, jp(24f), jp(24f), r = 8)
         val nav = jNav.firstOrNull { it[0] == jNavOf(cur) }
         val ttl = titleOf(cur).ifBlank { nav?.get(2) ?: brand() }
@@ -3046,6 +3065,23 @@ class MainActivity : Activity(), Brain.UI {
         return null
     }
 
+    /** "Always Here For You" banner (girl + brand + dil) */
+    private fun jBanner(): View {
+        val ban = lin(false).apply { gravity = Gravity.CENTER_VERTICAL; background = jPillBg(16f, 0xFF8B5CF6.toInt()); setPadding(jp(3f), jp(3f), jp(8f), jp(3f)) }
+        val girl = ImageView(this).apply {
+            setImageResource(R.drawable.mascot_girl); scaleType = ImageView.ScaleType.CENTER_CROP
+            background = GradientDrawable().apply { cornerRadius = jp(13f).toFloat(); setColor(0xFF1B1240.toInt()) }
+            outlineProvider = ViewOutlineProvider.BACKGROUND; clipToOutline = true
+        }
+        ban.put(girl, jp(96f), -1, r = 10)
+        val bt = lin()
+        bt.put(jt("\u2726 ${brand()}", 12f, 0xFFFFD27A.toInt(), true).apply { setTypeface(typeface, android.graphics.Typeface.BOLD_ITALIC); maxLines = 1 })
+        bt.put(jt("Always Here For You...", 9.5f, 0xFFFFE4A8.toInt()).apply { setTypeface(typeface, android.graphics.Typeface.ITALIC); maxLines = 1 })
+        ban.put(bt, 0, -2, 1f)
+        ban.put(jt("\u2665", 16f, 0xFFF472B6.toInt(), true), -2, -2)
+        return ban
+    }
+
     private fun settingsScreen(): View {
         val col = lin().apply { setPadding(dp(8), dp(2), dp(8), dp(8)) }
         col.put(jt("${brand()} \u2022 Control Center", 9.5f, jMut), b = 4)
@@ -3078,19 +3114,7 @@ class MainActivity : Activity(), Brain.UI {
             }
             col.put(row, -1, 0, 1f, b = 6)
         }
-        val ban = lin(false).apply { gravity = Gravity.CENTER_VERTICAL; background = jPillBg(16f, 0xFF8B5CF6.toInt()); setPadding(jp(3f), jp(3f), jp(8f), jp(3f)) }
-        val girl = ImageView(this).apply {
-            setImageResource(R.drawable.mascot_girl); scaleType = ImageView.ScaleType.CENTER_CROP
-            background = GradientDrawable().apply { cornerRadius = jp(13f).toFloat(); setColor(0xFF1B1240.toInt()) }
-            outlineProvider = ViewOutlineProvider.BACKGROUND; clipToOutline = true
-        }
-        ban.put(girl, jp(96f), -1, r = 10)
-        val bt = lin()
-        bt.put(jt("${brand()}", 12f, 0xFFFFD27A.toInt(), true).apply { setTypeface(typeface, android.graphics.Typeface.BOLD_ITALIC); maxLines = 1 })
-        bt.put(jt("Always Here For You...", 9.5f, 0xFFFFE4A8.toInt()).apply { setTypeface(typeface, android.graphics.Typeface.ITALIC); maxLines = 1 })
-        ban.put(bt, 0, -2, 1f)
-        ban.put(jt("\u2665", 16f, 0xFFF472B6.toInt(), true), -2, -2)
-        col.put(ban, -1, jp(46f), t = 2)
+        col.put(jBanner(), -1, jp(46f), t = 2)
         return col
     }
 
@@ -3130,7 +3154,12 @@ class MainActivity : Activity(), Brain.UI {
                 }
                 box.put(lab, 0, -2, 1f)
                 if (r.sw != null) {
-                    val sw = Switch(this).apply { isChecked = on; setOnCheckedChangeListener { _, v -> r.onSw?.invoke(v) } }
+                    val sw = Switch(this).apply {
+                        isChecked = on; setOnCheckedChangeListener { _, v -> r.onSw?.invoke(v) }
+                        val st = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
+                        thumbTintList = android.content.res.ColorStateList(st, intArrayOf(0xFFFFFFFF.toInt(), 0xFFB9B3DA.toInt()))
+                        trackTintList = android.content.res.ColorStateList(st, intArrayOf(0xFF22D3EE.toInt(), 0x66FFFFFF))
+                    }
                     box.put(sw, -2, -2, l = 2)
                     box.setOnClickListener { sw.toggle() }
                 } else {
@@ -3241,6 +3270,7 @@ class MainActivity : Activity(), Brain.UI {
         }, -2, -2, l = 8)
         col.put(top, -1, -2, t = 4, b = 6, l = 10, r = 10)
         col.put(hubVoice(), -1, 0, 1f)
+        col.put(jBanner(), -1, jp(42f), t = 2, b = 6, l = 10, r = 10)
         return col
     }
 
