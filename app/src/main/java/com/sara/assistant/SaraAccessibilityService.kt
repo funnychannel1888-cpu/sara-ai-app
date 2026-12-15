@@ -133,17 +133,18 @@ class SaraAccessibilityService : AccessibilityService() {
         fun tryNode(n: AccessibilityNodeInfo?): Boolean {
             var c: AccessibilityNodeInfo? = n
             var up = 0
-            while (c != null && up < 4) {
-                if (c.isEditable && c.isVisibleToUser) {
-                    c.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
-                    if (!c.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-                        val r = Rect(); c.getBoundsInScreen(r)
+            while (up < 4) {
+                val cur = c ?: break
+                if (cur.isEditable && cur.isVisibleToUser) {
+                    cur.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+                    if (!cur.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                        val r = Rect(); cur.getBoundsInScreen(r)
                         if (r.width() > 0 && r.height() > 0) tapPx(r.centerX().toFloat(), r.centerY().toFloat())
                     }
                     try { Thread.sleep(120) } catch (_: Exception) { }
                     return true
                 }
-                c = c.parent; up++
+                c = cur.parent; up++
             }
             return false
         }
@@ -166,9 +167,10 @@ class SaraAccessibilityService : AccessibilityService() {
             if (lab.contains(fl, true)) {
                 var c: AccessibilityNodeInfo? = x
                 var up = 0
-                while (c != null && up < 4) {
-                    if (c.isEditable && c.isVisibleToUser) { hit = c; return }
-                    c = c.parent; up++
+                while (up < 4) {
+                    val cur = c ?: break
+                    if (cur.isEditable && cur.isVisibleToUser) { hit = cur; return }
+                    c = cur.parent; up++
                 }
             }
             for (i in 0 until x.childCount) x.getChild(i)?.let { walk(it, depth + 1) }
