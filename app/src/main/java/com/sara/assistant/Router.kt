@@ -25,7 +25,7 @@ import java.util.concurrent.TimeUnit
  */
 object Router {
     class M(val id: String, val prov: String, val ctx: Int, val maxOut: Int, val free: Boolean) {
-        val shown: String get() = if (prov == "or") "or:$id" else id
+        val shown: String get() = when (prov) { "or" -> "or:$id"; "xai" -> "xai:$id"; "ex" -> "ex:$id"; else -> id }
     }
 
     @Volatile var last = ""
@@ -56,11 +56,57 @@ object Router {
             for (i in 0 until g.length()) { val e = g.getJSONObject(i); l.add(M(e.getString("id"), "gem", e.optInt("ctx"), e.optInt("out"), false)) }
             val r = o.optJSONArray("or") ?: JSONArray()
             for (i in 0 until r.length()) { val e = r.getJSONObject(i); l.add(M(e.getString("id"), "or", e.optInt("ctx"), e.optInt("out"), e.optBoolean("free"))) }
+            for (prov in listOf("xai", "ex")) {
+                val x = o.optJSONArray(prov) ?: JSONArray()
+                for (i in 0 until x.length()) { val e = x.getJSONObject(i); l.add(M(e.getString("id"), prov, e.optInt("ctx"), e.optInt("out"), e.optBoolean("free"))) }
+            }
             cache = l
         } catch (_: Exception) { }
     }
 
     fun count(prov: String): Int { load(); return cache.count { it.prov == prov } }
+
+    private val oaBad = Regex("embed|whisper|tts|moderation|rerank|dall-e|sora|aqa|guard|safeguard|babbage|davinci|image")
+
+    /** OpenAI-compatible provider (Grok / extra) ke models ki list. Free models pricing ya provider free-tier se. */
+    private fun fetchOaModels(base0: String, key: String, freeAll: Boolean, tag: String): JSONArray {
+        val out = JSONArray()
+        val base = base0.trim().trimEnd('/')
+        if (base.isBlank() || key.isBlank()) return out
+        try {
+            val req = Request.Builder().url("$base/models").header("Authorization", "Bearer $key").header("Accept", "application/json").build()
+            http.newCall(req).execute().use { r ->
+                val s = r.body?.string() ?: ""
+                if (!r.isSuccessful) { lastError = "$tag models list: code ${r.code}"; return out }
+                val a: JSONArray? = try {
+                    val j = JSONObject(s)
+                    j.optJSONArray("data") ?: j.optJSONArray("models")
+                } catch (_: Exception) {
+                    try { JSONArray(s) } catch (_: Exception) { null }
+                }
+                if (a == null) return out
+                for (i in 0 until a.length()) {
+                    val m = a.optJSONObject(i) ?: continue
+                    val id = m.optString("id").ifBlank { m.optString("name") }.trim()
+                    if (id.isBlank()) continue
+                    val low = id.lowercase()
+                    if (oaBad.containsMatchIn(low)) continue
+                    val outMod = m.optJSONObject("architecture")?.optJSONArray("output_modalities")?.toString() ?: ""
+                    if (outMod.isNotEmpty() && !outMod.contains("text")) continue
+                    val pr = m.optJSONObject("pricing")
+                    val zero = pr != null &&
+                        (pr.optString("prompt") == "0" || pr.optString("prompt") == "0.0") &&
+                        (pr.optString("completion") == "0" || pr.optString("completion") == "0.0")
+                    val free = freeAll || zero || id.endsWith(":free") || low.contains("free")
+                    out.put(JSONObject().put("id", id)
+                        .put("ctx", m.optInt("context_length", m.optInt("context_window")))
+                        .put("out", m.optJSONObject("top_provider")?.optInt("max_completion_tokens") ?: 0)
+                        .put("free", free))
+                }
+            }
+        } catch (e: Exception) { lastError = "$tag list: ${e.message}" }
+        return out
+    }
 
     /** Dono keys se models ki list. Background thread se bulao. Wapas: chhota report. */
     @Synchronized fun refresh(force: Boolean = false): String {
@@ -116,8 +162,20 @@ object Router {
                 if (orr.length() > 0) break
             }
         }
-        if (gem.length() == 0 && orr.length() == 0) return "Models ki list nahi mili (${lastError.ifEmpty { "keys ya internet check karo" }})."
-        try { catFile().writeText(JSONObject().put("t", System.currentTimeMillis()).put("gem", gem).put("or", orr).toString()) } catch (_: Exception) { }
+        val xaiArr = if (Keys.xaiSet()) fetchOaModels(Keys.XAI_BASE, Keys.xai(), true, "Grok (xAI)") else JSONArray()
+        val exArr = if (Keys.extraSet()) {
+            Keys.ensureExtraInfo()
+            val ep = Keys.extraProv(); val eb = Keys.extraBase()
+            if (ep.isNotBlank() && ep != "gem" && eb.isNotBlank())
+                fetchOaModels(eb, Keys.extra(), Keys.extraFreeAll(), Keys.extraName().ifBlank { "Extra" })
+            else JSONArray()
+        } else JSONArray()
+        if (gem.length() == 0 && orr.length() == 0 && xaiArr.length() == 0 && exArr.length() == 0)
+            return "Models ki list nahi mili (${lastError.ifEmpty { "keys ya internet check karo" }})."
+        try {
+            catFile().writeText(JSONObject().put("t", System.currentTimeMillis()).put("gem", gem).put("or", orr)
+                .put("xai", xaiArr).put("ex", exArr).toString())
+        } catch (_: Exception) { }
         cache = emptyList(); cacheAt = 0L; load()
         dead.clear(); cool.clear()
         return summary()
@@ -173,7 +231,8 @@ object Router {
         load()
         val now = System.currentTimeMillis()
         val ranked = try { rank("fast") } catch (_: Throwable) { emptyList<M>() }
-        var all: List<M> = ranked.filter { it.prov == "gem" }.take(6) + ranked.filter { it.prov == "or" }.take(3)
+        var all: List<M> = ranked.filter { it.prov == "gem" }.take(6) + ranked.filter { it.prov == "or" }.take(3) +
+            ranked.filter { it.prov == "xai" || it.prov == "ex" }.take(4)
         if (all.isEmpty()) {
             if (Store.s("key").isNotBlank()) all = listOf(
                 M(Llm.DEFAULT_TEXT_MODEL, "gem", 0, 0, false),
@@ -205,9 +264,15 @@ object Router {
     fun summary(): String {
         load()
         val g = cache.count { it.prov == "gem" }; val o = cache.count { it.prov == "or" }
-        if (g + o == 0) return "Abhi models ki list nahi (Gemini key / OpenRouter key save karo)."
+        val x = cache.count { it.prov == "xai" }; val e = cache.count { it.prov == "ex" }
+        if (g + o + x + e == 0) return "Abhi models ki list nahi (keys save karo / internet check karo)."
+        val parts = ArrayList<String>()
+        if (g > 0) parts.add("Gemini: $g models")
+        if (o > 0) parts.add("OpenRouter: $o models")
+        if (e > 0) parts.add((Keys.extraName().ifBlank { "Extra" }) + ": $e models")
+        if (x > 0) parts.add("Grok: $x models")
         val code = rank("code").take(3).joinToString(", ") { it.shown }
-        return "Gemini: $g models, OpenRouter: $o models. Code ke liye behtareen: $code"
+        return parts.joinToString(", ") + ". Code ke liye behtareen: ${code.ifBlank { "abhi list khali" }}"
     }
 
     // ---------------- ranking ----------------
@@ -267,9 +332,16 @@ object Router {
         val mode = Store.s("bmode", "Auto")
         val hasG = Store.s("key").isNotBlank() && mode != "OpenRouter"
         val hasO = Store.s("or_key").isNotBlank() && mode != "Gemini"
+        val hasXai = Keys.xaiSet() && mode != "Gemini"
+        val hasEx = Keys.extraSet() && Keys.extraProv().isNotBlank() && Keys.extraProv() != "gem" && mode != "Gemini"
         val paidOk = Store.b("allowpaid", false)
-        // OpenRouter ke paid models tab tak nahi jab tak user khud "Paid models ki ijazat" ON na kare. Gemini: user ki apni key (free tier).
-        return cache.filter { (it.prov == "gem" && hasG) || (it.prov == "or" && hasO && (it.free || paidOk || it.id.endsWith(":free"))) }
+        // OpenRouter / extra ke paid models tab tak nahi jab tak user khud "Paid models ki ijazat" ON na kare. Gemini: user ki apni key (free tier).
+        return cache.filter {
+            (it.prov == "gem" && hasG) ||
+                (it.prov == "or" && hasO && (it.free || paidOk || it.id.endsWith(":free"))) ||
+                (it.prov == "xai" && hasXai && (it.free || paidOk)) ||
+                (it.prov == "ex" && hasEx && (it.free || paidOk))
+        }
             .map { Pair(it, score(it, role)) }.filter { it.second > 0 }.sortedByDescending { it.second }.map { it.first }
     }
 
@@ -283,13 +355,26 @@ object Router {
                 val known = cache.firstOrNull { m -> m.prov == "or" && m.id == id }
                 // muft hona pakka na ho (list mein nahi / paid) to chhor do
                 if (paidOk || id.endsWith(":free") || known?.free == true) M(id, "or", known?.ctx ?: 0, known?.maxOut ?: 0, true) else null
+            } else if (it.startsWith("xai:")) {
+                if (!Keys.xaiSet() && !paidOk) null else {
+                    val id = it.removePrefix("xai:")
+                    val known = cache.firstOrNull { m -> m.prov == "xai" && m.id == id }
+                    M(id, "xai", known?.ctx ?: 0, known?.maxOut ?: 0, true)
+                }
+            } else if (it.startsWith("ex:")) {
+                if (!Keys.extraSet() || Keys.extraProv() == "gem") null else {
+                    val id = it.removePrefix("ex:")
+                    val known = cache.firstOrNull { m -> m.prov == "ex" && m.id == id }
+                    if (paidOk || id.endsWith(":free") || known?.free == true || Keys.extraFreeAll()) M(id, "ex", known?.ctx ?: 0, known?.maxOut ?: 0, true) else null
+                }
             } else M(it, "gem", 0, 0, false)
         }
         val ranked = rank(role)
         val g = ranked.filter { it.prov == "gem" }.take(4)
         val o = ranked.filter { it.prov == "or" }.take(4)
-        // behtar score wala pehle; dono providers ke models mile hue, taake ek ruk jaye to doosra tayyar ho
-        val mixed = (g + o).sortedByDescending { score(it, role) }
+        val more = ranked.filter { it.prov == "xai" || it.prov == "ex" }.take(6)
+        // behtar score wala pehle; saare providers ke models mile hue, taake ek ruk jaye to doosra tayyar ho
+        val mixed = (g + o + more).sortedByDescending { score(it, role) }
         var all = (pinned + mixed).distinctBy { it.shown }
         if (all.isEmpty()) {
             // list nahi mili: purane tay-shuda Gemini models
@@ -306,7 +391,7 @@ object Router {
     }
 
     // ---------------- ask ----------------
-    private fun ckOf(m: M, search: Boolean): String = (if (m.prov == "gem") m.shown else "or") + (if (search) "|gs" else "")
+    private fun ckOf(m: M, search: Boolean): String = (if (m.prov == "gem") m.shown else m.prov) + (if (search) "|gs" else "")
 
     /**
      * role: plan | code | review | fast. Fail hone par null (wajah lastError / Llm.lastError mein).
@@ -338,7 +423,7 @@ object Router {
         if (cache.isEmpty()) { if (nowT - lastTry > 600_000L) try { refresh(false) } catch (_: Throwable) { } }
         else if (nowT - cacheAt > 24 * 3600_000L && nowT - lastTry > 600_000L) Thread { try { refresh(true) } catch (_: Throwable) { } }.start()   // purani list: peechhe taza karo, jawab mein der nahi
         val ch = chain(role, avoid, search)
-        if (ch.isEmpty()) { lastError = "Koi model nahi: Gemini ya OpenRouter key save karo"; Llm.lastError = lastError; return null }
+        if (ch.isEmpty()) { lastError = "Koi model nahi: Gemini / OpenRouter / Grok / Extra key save karo"; Llm.lastError = lastError; return null }
         var tried = 0
         val now0 = System.currentTimeMillis()
         for (m in ch) {
@@ -347,16 +432,18 @@ object Router {
             val ck = ckOf(m, search)
             if ((cool[ck] ?: 0L) > System.currentTimeMillis()) continue
             tried++
-            val out: String? = if (m.prov == "gem") {
-                Llm.ask(system, listOf(Pair("user", user)), if (m.maxOut > 0) minOf(max, m.maxOut) else max, json, null, m.id, long, search, true)
+            val out: String? = when (m.prov) {
+                "gem" -> Llm.ask(system, listOf(Pair("user", user)), if (m.maxOut > 0) minOf(max, m.maxOut) else max, json, null, m.id, long, search, true)
                     .also {
                         if (it == null && (Llm.lastError.contains("limit") || Llm.lastError.contains("429")))
                             cool[ck] = System.currentTimeMillis() + (if (Llm.lastDaily) 3 * 3600_000L else if (Llm.lastSearchBlocked) 20 * 60_000L else 45_000L)
                         if (it == null && Llm.lastError.contains("Model nahi mila")) dead.add(m.shown)
                     }
-            } else orAsk(m, system, user, max, long)
+                "or" -> orAsk(m, system, user, max, long)
+                else -> oaAsk(m, system, user, max, long)
+            }
             if (!out.isNullOrBlank()) { last = m.shown; return out }
-            if (m.prov == "or") Llm.lastError = lastError
+            if (m.prov != "gem") Llm.lastError = lastError
         }
         if (tried == 0 && ch.isNotEmpty()) {
             // sab ki roz ki limit poori (lamba cooldown): intezaar aur dobara koshish bekar
@@ -369,7 +456,7 @@ object Router {
                     search && Llm.lastSearchBlocked -> "web search (Google Search) ka muft quota poori (429)"
                     else -> "Gemini ka limit/quota poori (429)"
                 }
-                lastError = "$head — saare models ~$mins minute cooldown mein. Kal dobara koshish karo ya OpenRouter ki muft key lagao"
+                lastError = "$head — saare models ~$mins minute cooldown mein. Kal dobara koshish karo ya doosri key (OpenRouter / Grok / Extra) lagao"
                 Llm.lastError = lastError
                 return null
             }
@@ -377,7 +464,11 @@ object Router {
             try { Thread.sleep(4000) } catch (_: InterruptedException) { }
             cool.clear()
             val m = ch.first()
-            val out = if (m.prov == "gem") Llm.ask(system, listOf(Pair("user", user)), max, json, null, m.id, long, search, true) else orAsk(m, system, user, max, long)
+            val out = when (m.prov) {
+                "gem" -> Llm.ask(system, listOf(Pair("user", user)), max, json, null, m.id, long, search, true)
+                "or" -> orAsk(m, system, user, max, long)
+                else -> oaAsk(m, system, user, max, long)
+            }
             if (!out.isNullOrBlank()) { last = m.shown; return out }
         }
         if (now0 > 0 && Llm.lastError.isEmpty()) Llm.lastError = lastError
@@ -421,6 +512,55 @@ object Router {
                     }
                 }
             } catch (e: Exception) { lastError = "OpenRouter network: ${e.message}" }
+            try { Thread.sleep(1500L * attempt) } catch (_: InterruptedException) { }
+        }
+        return null
+    }
+
+    /** Grok (xAI) aur Extra key (koi bhi OpenAI-compatible provider): ek hi generic raasta. */
+    private fun oaAsk(m: M, system: String, user: String, max: Int, long: Boolean): String? {
+        val isXai = m.prov == "xai"
+        if (!isXai && Keys.extraProv().isBlank()) Keys.ensureExtraInfo()
+        if (!isXai && Keys.extraProv() == "gem") { lastError = "Extra slot mein Gemini key hai — Gemini (slot 1) use karo"; return null }
+        val key = if (isXai) Keys.xai() else Keys.extra()
+        val base = if (isXai) Keys.XAI_BASE else Keys.extraBase()
+        val tag = if (isXai) "Grok (xAI)" else Keys.extraName().ifBlank { "Extra" }
+        val ck = if (isXai) "xai" else "ex"
+        if (key.isBlank() || base.isBlank()) { lastError = "$tag key save nahi / base nahi mila"; return null }
+        val cap = if (m.maxOut > 0) minOf(max, m.maxOut) else minOf(max, 16000)
+        val body = JSONObject().put("model", m.id).put("max_tokens", cap).put("temperature", 0.6)
+            .put("messages", JSONArray().put(JSONObject().put("role", "system").put("content", system))
+                .put(JSONObject().put("role", "user").put("content", user)))
+            .toString().toRequestBody("application/json".toMediaType())
+        val req = Request.Builder().url(base.trimEnd('/') + "/chat/completions")
+            .header("Authorization", "Bearer $key").header("HTTP-Referer", "https://sara.local").header("X-OpenRouter-Title", "SARA AI Android").post(body).build()
+        for (attempt in 1..2) {
+            try {
+                (if (long) httpLong else http).newCall(req).execute().use { r ->
+                    val s = r.body?.string() ?: ""
+                    if (r.isSuccessful) {
+                        val j = JSONObject(s)
+                        val c = j.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.opt("content")
+                        val text = when (c) {
+                            is String -> c
+                            is JSONArray -> (0 until c.length()).joinToString("") { c.optJSONObject(it)?.optString("text") ?: "" }
+                            else -> ""
+                        }.trim()
+                        if (text.isNotEmpty()) return text
+                        lastError = "$tag ${m.id}: khali jawab"
+                        return null
+                    }
+                    val msg = try { JSONObject(s).optJSONObject("error")?.optString("message") ?: "" } catch (_: Exception) { "" }
+                    lastError = "$tag ${m.id}: code ${r.code} ${msg.replace(Regex("\\s+"), " ").trim().take(120)}"
+                    when (r.code) {
+                        401, 403 -> { cool[ck] = System.currentTimeMillis() + 10 * 60_000L; return null }
+                        402 -> { cool[ck] = System.currentTimeMillis() + 10 * 60_000L; lastError = "$tag: is model ke liye credit chahiye (402)"; return null }
+                        404, 400 -> { dead.add(m.shown); return null }
+                        429 -> { cool[ck] = System.currentTimeMillis() + 45_000L; lastError = "$tag ka muft quota/rate-limit (429). Thodi der baad dobara koshish karo."; return null }
+                        else -> { if (r.code < 500) return null }
+                    }
+                }
+            } catch (e: Exception) { lastError = "$tag network: ${e.message}" }
             try { Thread.sleep(1500L * attempt) } catch (_: InterruptedException) { }
         }
         return null

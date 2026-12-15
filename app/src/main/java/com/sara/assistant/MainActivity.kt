@@ -1368,12 +1368,14 @@ class MainActivity : Activity(), Brain.UI {
         val reports = try { java.io.File(Store.dir(), "research").listFiles()?.size ?: 0 } catch (_: Exception) { 0 }
         return sectionsView(listOf(
             "API KEYS" to listOf(
-                Row("key", "Gemini API Key", Keys.gemText(), badge = onOff(Keys.gemSet()), act = { keyDialog() }),
+                Row("key", "Gemini / Google AI Studio Key", Keys.gemText(), badge = onOff(Keys.gemSet()), act = { keyDialog() }),
                 Row("brain", "OpenRouter API Key", Keys.orText(), badge = onOff(Keys.orSet()), act = { openRouterKeyDialog() }),
-                Row("bolt", "API Keys manager (test + limits)", "Dono keys ek jagah: Key Test, model ka haal, limit flags saaf", act = { go("keys") })),
+                Row("sparkle", "Extra key (kisi bhi provider ki — auto-detect)", Keys.extraText(), badge = onOff(Keys.extraSet()), act = { extraKeyDialog() }),
+                Row("bolt", "Grok (xAI) Key", Keys.xaiText(), badge = onOff(Keys.xaiSet()), act = { xaiKeyDialog() }),
+                Row("bolt", "API Keys manager (chaar keys + free models)", "Test, provider auto-detect, free models ki list, model ka haal, limit flags saaf", act = { go("keys") })),
             "MODELS (WEBSITE / APP / RESEARCH)" to listOf(
-                Row("brain", "Models ki list", "Gemini ${Router.count("gem")} | OpenRouter ${Router.count("or")}  (tap = dobara analyze)", act = {
-                    toast("Dono keys se models analyze ho rahe hain...")
+                Row("brain", "Models ki list", "Gemini ${Router.count("gem")} | OpenRouter ${Router.count("or")} | Grok ${Router.count("xai")} | Extra ${Router.count("ex")}  (tap = dobara analyze)", act = {
+                    toast("Saari keys se models analyze ho rahe hain...")
                     Router.refreshAsync { r -> runOnUiThread { toast(r); render(false) } }
                 }),
                 Row("sliders", "Builder mode", Store.s("bmode", "Auto"), act = { chooseSetting("Builder models", "bmode", "Auto", listOf("Auto", "Gemini", "OpenRouter"), "Auto") }),
@@ -1467,6 +1469,10 @@ class MainActivity : Activity(), Brain.UI {
                 ask("OpenRouter model ID", Store.s("or_model", "openai/gpt-4o-mini")) { if (it.isNotBlank()) Store.put("or_model", it.trim()); render(false) }
             }),
             Row("bolt", "Test OpenRouter", "Key aur model check", act = { testOpenRouter(Store.s("or_key")) })),
+        "GROK (xAI) + EXTRA KEY" to listOf(
+            Row("bolt", "Grok (xAI) Key", Keys.xaiText(), badge = onOff(Keys.xaiSet()), act = { xaiKeyDialog() }),
+            Row("sparkle", "Extra key (auto-detect)", Keys.extraText(), badge = onOff(Keys.extraSet()), act = { extraKeyDialog() }),
+            Row("bolt", "API Keys manager", "Chaar keys test + free models", act = { go("keys") })),
         "MADAD" to listOf(
             Row("info", "Connection Test", "Gemini, internet aur logs", act = { go("diag") }))))
 
@@ -1810,7 +1816,7 @@ class MainActivity : Activity(), Brain.UI {
             })),
         "WEBSITE / APP BUILDER (AI MODELS)" to listOf(
             Row("brain", "Models ki list", "Gemini ${Router.count("gem")} | OpenRouter ${Router.count("or")}  (tap = dobara analyze)", act = {
-                toast("Dono keys se models analyze ho rahe hain...")
+                toast("Saari keys se models analyze ho rahe hain...")
                 Router.refreshAsync { r -> runOnUiThread { toast(r); render(false) } }
             }),
             Row("sliders", "Builder mode", Store.s("bmode", "Auto"), act = {
@@ -2233,18 +2239,34 @@ class MainActivity : Activity(), Brain.UI {
 
     private fun keysPage(): View {
         val sections = ArrayList<Pair<String, List<Row>>>()
-        sections.add("API KEYS (ek hi jagah)" to listOf(
-            Row("key", "Gemini key", Keys.gemText(), badge = onOff(Keys.gemSet()), act = { keyDialog() }),
-            Row("globe", "OpenRouter key", Keys.orText(), badge = onOff(Keys.orSet()), act = { openRouterKeyDialog() })))
+        sections.add("API KEYS — 4 SLOTS (poori key kabhi screen par nahi, sirf aakhri 4 harf)" to listOf(
+            Row("key", "1) Gemini / Google AI Studio key", Keys.gemText(), badge = onOff(Keys.gemSet()), act = { keyDialog() }),
+            Row("globe", "2) OpenRouter key", Keys.orText(), badge = onOff(Keys.orSet()), act = { openRouterKeyDialog() }),
+            Row("sparkle", "3) Extra key — koi bhi provider (auto-detect)", Keys.extraText(), badge = onOff(Keys.extraSet()), act = { extraKeyDialog() }),
+            Row("bolt", "4) Grok (xAI) key", Keys.xaiText(), badge = onOff(Keys.xaiSet()), act = { xaiKeyDialog() })))
 
         val t = ArrayList<Row>()
-        t.add(Row("bolt", "Key Test (ping)", "Gemini normal + Gemini web search + OpenRouter: ek ek chhoti call (thode tokens kharch honge)", act = { keyTestAll() }))
+        t.add(Row("bolt", "Key Test (ping) — chaaron slots", "Gemini normal + Gemini web search + OpenRouter + Extra + Grok: ek ek chhoti call (thode tokens kharch honge)", act = { keyTestAll() }))
         val res = keyTest
-        if (res == null) t.add(Row("info", "Abhi test nahi hua", "Upar wala button dabao: 3 test chalti hain (10-40 second)"))
+        if (res == null) t.add(Row("info", "Abhi test nahi hua", "Upar wala button dabao: chaaron keys ki chhoti test calls (10-50 second)"))
         else for (r in res) t.add(Row(if (r.ok) "check" else "circle", r.name,
             (if (r.ok) "CHAL RAHA" else "FAIL") + (if (r.code > 0) " (HTTP ${r.code})" else "") + " — " + r.detail,
             badge = onOff(r.ok), danger = !r.ok))
         sections.add("KEY TEST" to t)
+
+        val free = ArrayList<Row>()
+        free.add(Row("search", "Sab keys analyze + free models dhoondo", "Har key khud test hoti hai: provider ka naam, official site, kitne models aur sirf FREE models (Claude/DeepSeek/Grok/Gemini...)", act = { keyAnalyzeAll() }))
+        val rep = Keys.report().sortedBy { slotOrder(it.slot) }
+        if (rep.isEmpty()) free.add(Row("info", "Abhi analyze nahi hua", "Upar wala button dabao: har key ke andar ke models aur free models alag dikhenge"))
+        else for (a in rep) {
+            val slotName = Keys.slotLabel(a.slot)
+            if (a.ok) {
+                val fv = if (a.free.isEmpty()) "koi free model nahi mila" else a.free.take(12).joinToString(", ") + (if (a.free.size > 12) " ... (+${a.free.size - 12} aur)" else "")
+                free.add(Row("check", "$slotName — ${a.providerName}", "Models: ${a.total} | FREE: ${a.free.size} | ${a.site} | FREE list: $fv", badge = "ON"))
+            } else free.add(Row("circle", "$slotName — ${a.providerName.ifBlank { "analyze fail" }}",
+                (if (a.detail.isNotBlank()) a.detail else "key save nahi / analyze fail").take(180), badge = "FAIL", danger = true))
+        }
+        sections.add("FREE MODELS (har key ke andar se)" to free)
 
         val lim = ArrayList<Row>()
         lim.add(Row("refresh", "Limit flags saaf karo", "Cooldown / dead / roz-ki-limit / web-search quota flags foran saaf", act = {
@@ -2260,25 +2282,30 @@ class MainActivity : Activity(), Brain.UI {
         sections.add("MODELS KA HAAL (jadwal)" to lim)
 
         sections.add("KEYS AUR PRIVACY" to listOf(
-            Row("shield", "Phone par encrypted", "Gemini / OpenRouter key Android Keystore mein encrypt hoti hai. Screen par sirf aakhri 4 harf; log ya report mein poori key kabhi nahi."),
-            Row("trash", "Gemini key hatao", "Sirf tab jab aap khud chahein (key ke baghair SARA jawab nahi degi)", danger = true, act = { askClearKey(true) }),
-            Row("trash", "OpenRouter key hatao", "Optional key hatao (SARA phir sirf Gemini par chalegi)", danger = true, act = { askClearKey(false) })))
+            Row("shield", "Phone par encrypted", "Chaaron keys (Gemini, OpenRouter, Extra, Grok) Android Keystore mein encrypt hoti hain. Screen par sirf aakhri 4 harf; log ya report mein poori key kabhi nahi."),
+            Row("trash", "Gemini key hatao", "Sirf tab jab aap khud chahein", danger = true, act = { askClearKey("gem") }),
+            Row("trash", "OpenRouter key hatao", "Slot 2 ki key hatao", danger = true, act = { askClearKey("or") }),
+            Row("trash", "Extra key hatao", "Slot 3 ki key + provider info hatao", danger = true, act = { askClearKey("extra") }),
+            Row("trash", "Grok (xAI) key hatao", "Slot 4 ki key hatao", danger = true, act = { askClearKey("xai") })))
         return sectionsView(sections)
     }
 
-    private fun askClearKey(gem: Boolean) {
-        AlertDialog.Builder(this).setTitle(if (gem) "Gemini key hatana hai?" else "OpenRouter key hatana hai?")
+    private fun slotOrder(s: String): Int = when (s) { "gem" -> 1; "or" -> 2; "extra" -> 3; "xai" -> 4; else -> 9 }
+
+    private fun askClearKey(slot: String) {
+        val label = Keys.slotLabel(slot)
+        AlertDialog.Builder(this).setTitle("$label key hatana hai?")
             .setMessage("Key phone se hata di jayegi. Baad mein phir se paste kar sakte ho.")
             .setPositiveButton("Hatao") { _, _ ->
-                if (gem) Keys.clearGem() else Keys.clearOr()
-                keyTest = null; toast(if (gem) "Gemini key hata di" else "OpenRouter key hata di"); render(false)
+                when (slot) { "gem" -> Keys.clearGem(); "or" -> Keys.clearOr(); "xai" -> Keys.clearXai(); else -> Keys.clearExtra() }
+                keyTest = null; toast("$label key hata di"); render(false)
             }.setNegativeButton("Cancel", null).show()
     }
 
     private fun keyTestAll() {
-        if (!Keys.gemSet() && !Keys.orSet()) { toast("Pehle koi key save karo"); return }
-        val dlg = AlertDialog.Builder(this).setTitle("Key Test (ping)")
-            .setMessage("Gemini normal, Gemini + web search aur OpenRouter par ek ek chhoti call ja rahi hai...")
+        if (!Keys.gemSet() && !Keys.orSet() && !Keys.extraSet() && !Keys.xaiSet()) { toast("Pehle koi key save karo"); return }
+        val dlg = AlertDialog.Builder(this).setTitle("Key Test (ping) — chaaron slots")
+            .setMessage("Gemini normal, Gemini + web search, OpenRouter, Extra aur Grok par ek ek chhoti call ja rahi hai...")
             .setNegativeButton("Band", null).create()
         dlg.show()
         Thread {
@@ -2289,6 +2316,168 @@ class MainActivity : Activity(), Brain.UI {
                 if (!isFinishing) { render(false); toast("Key Test: ${r.count { it.ok }}/${r.size} chal rahe") }
             }
         }.start()
+    }
+
+    private fun analysisText(a: Keys.Analysis): String {
+        if (!a.ok) return "FAIL${if (a.code > 0) " (HTTP ${a.code})" else ""}: ${a.detail}\n${a.providerName.ifBlank { "" }}"
+        val sb = StringBuilder()
+        sb.append("CHAL RAHA: ").append(a.providerName).append(" (").append(a.site).append(")\n")
+        sb.append("Models: ").append(a.total).append(" | FREE: ").append(a.free.size)
+        if (a.free.isNotEmpty()) {
+            sb.append("\nFREE models:\n")
+            for (m in a.free.take(30)) sb.append("- ").append(m).append("\n")
+            if (a.free.size > 30) sb.append("... aur ").append(a.free.size - 30).append(" free models\n")
+        } else sb.append("\n(Is key/plan mein free models ki list khali aayi — paid models ke liye 'Paid models ki ijazat' ON karni hogi)")
+        return sb.toString()
+    }
+
+    private fun keyAnalyzeAll() {
+        val dlg = AlertDialog.Builder(this).setTitle("Sab keys analyze")
+            .setMessage("Chaaron keys check ho rahi hain: provider ka naam, test, models aur FREE models...")
+            .setNegativeButton("Band", null).create()
+        dlg.show()
+        Thread {
+            val r: List<Keys.Analysis> = try { Keys.analyzeAll() } catch (e: Exception) { ArrayList<Keys.Analysis>() }
+            try { Router.refresh(true) } catch (_: Throwable) { }
+            hd.post {
+                try { if (dlg.isShowing) dlg.dismiss() } catch (_: Exception) { }
+                if (!isFinishing) { render(false); toast("Analyze: ${r.count { it.ok }}/${r.size} keys chal rahi") }
+            }
+        }.start()
+    }
+
+    /** Grok (xAI) key dialog */
+    private fun xaiKeyDialog() {
+        val box = lin().apply { setPadding(dp(20), dp(8), dp(20), 0) }
+        val e = EditText(this).apply {
+            hint = "xai-..."
+            setText(Store.s("x_key"))
+            setSingleLine()
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        val spinner = ProgressBar(this).apply { visibility = View.GONE; isIndeterminate = true }
+        val res = tv("Grok (xAI) key. Test dabao to provider + models check honge.", 11f, Th.mut)
+        box.addView(e)
+        box.addView(spinner, LinearLayout.LayoutParams(dp(28), dp(28)).apply { topMargin = dp(8) })
+        box.addView(res)
+        val dlg = AlertDialog.Builder(this).setTitle("Grok (xAI) API Key")
+            .setView(box).setPositiveButton("Save", null)
+            .setNegativeButton("Test", null).setNeutralButton("Paste", null).create()
+        dlg.show()
+        dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            val text = cm.primaryClip?.getItemAt(0)?.text?.toString()?.trim()
+            if (!text.isNullOrEmpty()) e.setText(text) else res.text = "Clipboard khali hai."
+        }
+        dlg.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener {
+            val key = e.text.toString().trim()
+            if (key.isBlank()) { res.text = "Pehle Grok key paste karo."; return@setOnClickListener }
+            spinner.visibility = View.VISIBLE
+            res.text = "Grok (xAI) key check ho rahi hai..."
+            dlg.getButton(AlertDialog.BUTTON_NEGATIVE).isEnabled = false
+            Thread {
+                val a = try { Keys.analyze("xai", key) } catch (ex: Exception) { null }
+                hd.post {
+                    if (!isFinishing && dlg.isShowing) {
+                        spinner.visibility = View.GONE
+                        res.text = if (a == null) "Network masla" else if (a.ok) analysisText(a) else "Ye Grok (xAI) key sahi nahi lagti: ${a.detail}"
+                        dlg.getButton(AlertDialog.BUTTON_NEGATIVE).isEnabled = true
+                    }
+                }
+            }.start()
+        }
+        dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val key = e.text.toString().trim()
+            if (key.isBlank()) { res.text = "API key khali hai."; return@setOnClickListener }
+            Keys.saveXai(key)
+            Router.refreshAsync { r -> runOnUiThread { toast("Grok key save + limits reset: $r") } }
+            dlg.dismiss()
+            render()
+        }
+    }
+
+    /** Koi bhi key (unknown provider): SARA khud pehchan kar test karti hai aur free models batati hai. */
+    private fun extraKeyDialog() {
+        val box = lin().apply { setPadding(dp(20), dp(8), dp(20), 0) }
+        val e = EditText(this).apply {
+            hint = "Koi bhi API key paste karo..."
+            setText(Store.s("key_extra"))
+            setSingleLine()
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        val spinner = ProgressBar(this).apply { visibility = View.GONE; isIndeterminate = true }
+        val res = tv("Koi bhi key paste karo (provider ka naam pata na ho to bhi). Test dabao: SARA khud provider, official site, models aur FREE models dhoond legi.", 11f, Th.mut)
+        box.addView(e)
+        box.addView(spinner, LinearLayout.LayoutParams(dp(28), dp(28)).apply { topMargin = dp(8) })
+        box.addView(res)
+        val dlg = AlertDialog.Builder(this).setTitle("Extra Key (auto-detect + free models)")
+            .setView(box).setPositiveButton("Save", null)
+            .setNegativeButton("Analyze / Test", null).setNeutralButton("Paste", null).create()
+        dlg.show()
+        var testedKey = ""
+        var tested: Keys.Analysis? = null
+        dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            val text = cm.primaryClip?.getItemAt(0)?.text?.toString()?.trim()
+            if (!text.isNullOrEmpty()) e.setText(text) else res.text = "Clipboard khali hai."
+        }
+        dlg.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener {
+            val key = e.text.toString().trim()
+            if (key.isBlank()) { res.text = "Pehle API key paste karo."; return@setOnClickListener }
+            spinner.visibility = View.VISIBLE
+            res.text = "Key analyze ho rahi hai: provider, site, models aur FREE models..."
+            dlg.getButton(AlertDialog.BUTTON_NEGATIVE).isEnabled = false
+            Thread {
+                val a = try { Keys.analyze("extra", key) } catch (ex: Exception) { null }
+                hd.post {
+                    if (!isFinishing && dlg.isShowing) {
+                        spinner.visibility = View.GONE
+                        dlg.getButton(AlertDialog.BUTTON_NEGATIVE).isEnabled = true
+                        testedKey = key; tested = a
+                        res.text = when {
+                            a == null -> "Network masla"
+                            !a.ok -> analysisText(a)
+                            a.providerId == "gem" -> "Ye Google AI Studio (Gemini) key hai!\n${analysisText(a)}\nIse slot 1 'Gemini key' mein lagao."
+                            else -> analysisText(a) + "\n\nYe provider (${a.providerName}) SARA ki Router mein chalega. Save dabao."
+                        }
+                    }
+                }
+            }.start()
+        }
+        dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val key = e.text.toString().trim()
+            if (key.isBlank()) { res.text = "API key khali hai."; return@setOnClickListener }
+            val a = tested
+            if (a != null && testedKey == key && a.ok) {
+                if (a.providerId == "gem") { res.text = "Ye Gemini / Google AI Studio key hai — ise slot 1 (Gemini key) mein lagao, yahan nahi."; return@setOnClickListener }
+                Keys.saveExtra(key, a)
+                Router.refreshAsync { r -> runOnUiThread { toast("Provider: ${a.providerName} | models ${a.total}, free ${a.free.size} save ho gayi") } }
+                dlg.dismiss()
+                render()
+                return@setOnClickListener
+            }
+            // Analyze nahi hua: key save karo, phir background mein analyze + models load
+            Keys.saveExtra(key, null)
+            dlg.dismiss()
+            render(false)
+            toast("Key save ho gayi — provider analyze ho raha hai...")
+            Thread {
+                val an = try { Keys.analyze("extra", key) } catch (ex: Exception) { null }
+                if (an != null && an.ok && an.providerId != "gem") { Keys.applyExtra(an); Router.onKeyChanged() }
+                try { Router.refresh(true) } catch (_: Throwable) { }
+                hd.post {
+                    if (!isFinishing) {
+                        render(false)
+                        toast(when {
+                            an == null -> "Analyze network fail"
+                            !an.ok -> "Analyze fail: ${an.detail.take(90)}"
+                            an.providerId == "gem" -> "Ye Google AI Studio (Gemini) key hai — slot 1 mein lagao"
+                            else -> "${an.providerName}: ${an.total} models, ${an.free.size} free"
+                        })
+                    }
+                }
+            }.start()
+        }
     }
 
     private fun openRouterKeyDialog() {
@@ -3135,8 +3324,8 @@ class MainActivity : Activity(), Brain.UI {
         val net = netOnline()
         jSys?.text = jTwo("System:", if (net) "Online" else "Offline", if (net) jGreen else jRed, "\u25CF")
         jSes?.text = jTwo("Session:", if (Brain.active) "LIVE VOICE" else "Standby", if (Brain.active) jGreen else jViolet, "\u26A1\uFE0E")
-        val keys = (if (Store.s("key").isNotBlank()) 1 else 0) + (if (Store.s("or_key").isNotBlank()) 1 else 0)
-        jApiV?.text = "$keys/2"; jApiBar?.frac = keys / 2f
+        val keys = (if (Keys.gemSet()) 1 else 0) + (if (Keys.orSet()) 1 else 0) + (if (Keys.extraSet()) 1 else 0) + (if (Keys.xaiSet()) 1 else 0)
+        jApiV?.text = "$keys/4"; jApiBar?.frac = keys / 4f
         val rt = Runtime.getRuntime()
         val pct = ((rt.totalMemory() - rt.freeMemory()) * 100 / rt.maxMemory()).toInt().coerceIn(0, 100)
         jRamV?.text = "$pct%"; jRamBar?.frac = pct / 100f

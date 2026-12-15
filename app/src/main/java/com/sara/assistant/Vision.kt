@@ -33,12 +33,14 @@ object Vision {
             "with all four numbers normalized to 0-1000 relative to this whole image. The box must tightly wrap only that one element."
         val raw = Llm.ask("You locate UI elements in Android screenshots. Reply with JSON only.", listOf(Pair("user", q)), 500, true, img, model())
             ?: return Pair(null, "Gemini jawab nahi de saka: " + Llm.lastError.take(80))
+        val s0 = raw.trim()
+        val a0 = s0.indexOf('{'); val b0 = s0.lastIndexOf('}')
+        if (a0 < 0 || b0 <= a0) return Pair(null, "jawab samajh nahi aaya")
         val j = try {
-            val s = raw.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
-            JSONObject(s.substring(s.indexOf('{'), s.lastIndexOf('}') + 1))
+            JSONObject(s0.substring(a0, b0 + 1))
         } catch (e: Exception) { return Pair(null, "jawab samajh nahi aaya") }
         if (!j.optBoolean("found", false)) return Pair(null, "NOTFOUND")
-        val b = j.optJSONArray("box_2d")
+        val b = j.optJSONArray("box_2d") ?: j.optJSONArray("box")
         if (b == null || b.length() < 4) return Pair(null, "jagah nahi mili")
         val ymin = b.optDouble(0) / 1000.0; val xmin = b.optDouble(1) / 1000.0; val ymax = b.optDouble(2) / 1000.0; val xmax = b.optDouble(3) / 1000.0
         if (xmax <= xmin || ymax <= ymin) return Pair(null, "jagah ghalat aayi")
@@ -87,7 +89,7 @@ object Vision {
         val bmp = shot(svc) ?: return tree + "\n(screenshot nahi mila, sirf upar ki list hai)"
         val q = "Describe this Android screenshot accurately for a blind user. Rules: only what is really visible; copy visible texts exactly; never guess or invent; " +
             "if something is cut off, tiny or unreadable say 'unreadable'. Give: 1) which app/screen it looks like, 2) every visible button/icon/tab with its place (top/middle/bottom, left/center/right) and its text, " +
-            "3) toggles/checkboxes and whether ON or OFF, 4) any dialog, popup, error, loading spinner or keyboard, 5) the main content text. Keep it under 350 words."
+            "3) toggles/checkboxes and whether ON or OFF, 4) any dialog, popup, error, loading spinner or on-screen keyboard, 5) the main content text. Keep it under 350 words."
         val d = Llm.ask("You describe phone screenshots honestly and precisely.", listOf(Pair("user", q)), 700, false, jpeg(bmp, 1080, 85), model(), budgetMs = 12000L)
             ?: return tree + "\n(vision jawab nahi de saka: " + Llm.lastError.take(60) + ")"
         return "DEKHA HUA (vision):\n" + d.trim() + "\n\nACCESSIBILITY LIST (click_index ke liye #N):\n" + tree

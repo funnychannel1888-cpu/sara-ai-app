@@ -87,41 +87,95 @@ class SaraAccessibilityService : AccessibilityService() {
     /** Screen par lafz dhoondo (system khud dhoondta hai: ek hi IPC): sirf milte items, poori screen nahi. click_index inhi ke numbers se chalta hai. */
     fun find(q: String): String {
         val root = root() ?: return "screen padh nahi paa rahi"
-        val dm = resources.displayMetrics
+        val rs = realSize()
         val nodes = try { root.findAccessibilityNodeInfosByText(q) } catch (e: Exception) { null } ?: emptyList<AccessibilityNodeInfo>()
         val found = ArrayList<El>()
         val sb = StringBuilder()
-        for (n in nodes) {
-            if (found.size >= 10) break
-            if (!n.isVisibleToUser) continue
+        fun add(n: AccessibilityNodeInfo) {
+            if (found.size >= 12) return
+            if (!n.isVisibleToUser) return
             val r = Rect(); n.getBoundsInScreen(r)
-            if (r.width() <= 0 || r.height() <= 0) continue
+            if (r.width() <= 0 || r.height() <= 0) return
             found.add(El(n, r))
             val kind = when { n.isEditable -> "input"; n.isCheckable -> if (n.isChecked) "chk:ON" else "chk:OFF"; n.isClickable -> "btn"; else -> "" }
             val label = (n.text?.toString() ?: n.contentDescription?.toString() ?: "").take(70).replace('\n', ' ')
             sb.append('#').append(found.size).append(' ').append(if (kind.isNotEmpty()) "[$kind] " else "").append(label)
-                .append(" @").append(r.centerX() * 100 / dm.widthPixels).append(',').append(r.centerY() * 100 / dm.heightPixels).append('\n')
+                .append(" @").append(r.centerX() * 100 / rs.x).append(',').append(r.centerY() * 100 / rs.y).append('\n')
+        }
+        for (n in nodes) add(n)
+        if (found.isEmpty()) {
+            // hint / contentDescription / text wali walk fallback (findAccessibilityNodeInfosByText sab jagah nahi dhoondta)
+            val ql = q.lowercase()
+            var visitedF = 0
+            val end = System.currentTimeMillis() + 700L
+            fun walk(n: AccessibilityNodeInfo, depth: Int) {
+                if (found.size >= 12 || visitedF > 700 || depth > 40 || System.currentTimeMillis() > end) return
+                visitedF++
+                if (n.isVisibleToUser) {
+                    val hint = if (n.isEditable && Build.VERSION.SDK_INT >= 26) n.hintText?.toString() else null
+                    val lab = listOfNotNull(n.text?.toString(), n.contentDescription?.toString(), hint).joinToString(" ")
+                    if (lab.contains(ql, true)) add(n)
+                }
+                for (i in 0 until n.childCount) n.getChild(i)?.let { walk(it, depth + 1) }
+            }
+            try { walk(root, 0) } catch (_: Exception) { }
         }
         els = found
-        return if (found.isEmpty()) "'$q' screen par nahi mila (scroll karke ya read_screen se dekho)" else "'$q' ke ${found.size} nateeje:\n$sb"
+        return if (found.isEmpty()) "'$q' screen par nahi mila (read_screen ya scroll_read se dekho)" else "'$q' ke ${found.size} nateeje:\n$sb"
     }
 
     /** Label / hint se input field dhoondo aur focus do (ek hi qadam mein, poori screen padhe baghair) */
     fun focusField(field: String): Boolean {
         val root = root() ?: return false
         if (field.isBlank()) return true
+        val fl = field.lowercase()
         val list = try { root.findAccessibilityNodeInfosByText(field) } catch (e: Exception) { null } ?: emptyList<AccessibilityNodeInfo>()
-        for (n in list) {
+        fun tryNode(n: AccessibilityNodeInfo?): Boolean {
             var c: AccessibilityNodeInfo? = n
             var up = 0
-            while (c != null && up < 3) {
-                if (c.isEditable) { c.performAction(AccessibilityNodeInfo.ACTION_FOCUS); c.performAction(AccessibilityNodeInfo.ACTION_CLICK); return true }
+            while (c != null && up < 4) {
+                if (c.isEditable && c.isVisibleToUser) {
+                    c.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+                    if (!c.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                        val r = Rect(); c.getBoundsInScreen(r)
+                        if (r.width() > 0 && r.height() > 0) tapPx(r.centerX().toFloat(), r.centerY().toFloat())
+                    }
+                    try { Thread.sleep(120) } catch (_: Exception) { }
+                    return true
+                }
                 c = c.parent; up++
             }
+            return false
         }
+        for (n in list) if (tryNode(n)) return true
         // label ke bagal mein field (jaise "Email" likha ho aur neeche input): label dabao
         for (n in list) { if (n.isVisibleToUser) { val r = Rect(); n.getBoundsInScreen(r); if (clickNode(n, r, false, false)) return true } }
-        return false
+        // Fallback: poora tree ek baar walk (editable ka hint / contentDescription / text ya uske qareebi label)
+        var hit: AccessibilityNodeInfo? = null
+        var visitedH = 0
+        val end = System.currentTimeMillis() + 700L
+        fun walk(x: AccessibilityNodeInfo, depth: Int) {
+            if (hit != null || visitedH > 700 || depth > 40 || System.currentTimeMillis() > end) return
+            visitedH++
+            if (x.isEditable && x.isVisibleToUser && !x.isPassword) {
+                val hint = if (Build.VERSION.SDK_INT >= 26) x.hintText?.toString() else null
+                val lab = listOfNotNull(x.text?.toString(), x.contentDescription?.toString(), hint).joinToString(" ")
+                if (lab.isBlank() || lab.lowercase().contains(fl)) { hit = x; return }
+            }
+            val lab = listOfNotNull(x.text?.toString(), x.contentDescription?.toString()).joinToString(" ")
+            if (lab.contains(fl, true)) {
+                var c: AccessibilityNodeInfo? = x
+                var up = 0
+                while (c != null && up < 4) {
+                    if (c.isEditable && c.isVisibleToUser) { hit = c; return }
+                    c = c.parent; up++
+                }
+            }
+            for (i in 0 until x.childCount) x.getChild(i)?.let { walk(it, depth + 1) }
+        }
+        try { walk(root, 0) } catch (_: Exception) { }
+        val h = hit
+        return h != null && tryNode(h)
     }
 
     /** Pichli read_screen mein kitne items mile (kam = custom-drawn app) */
@@ -139,6 +193,16 @@ class SaraAccessibilityService : AccessibilityService() {
         else -> false
     }
 
+    /** LIVE SCREEN: kuch second tak intezaar karo jab tak screen badle (ya wahi rahe), phir taza screen list (bina screenshot). */
+    fun watchScreen(seconds: Int): String {
+        val before = snap()
+        val ev = evCount
+        val ms = seconds.coerceIn(1, 12) * 1000L
+        val changed = watching { waitChange(before, ev, ms) }
+        val head = if (changed) "(screen badal gayi)\n" else "(screen ${ms / 1000}s tak waisi hi rahi)\n"
+        return head + readScreen()
+    }
+
     /** Keyboard ka Enter/Send/Search: pehle IME action, warna screen ka button. */
     fun submit(): Boolean {
         val r = root() ?: return false
@@ -154,8 +218,8 @@ class SaraAccessibilityService : AccessibilityService() {
     @Volatile private var visited = 0
     @Volatile private var deadline = 0L
     private fun collect(n: AccessibilityNodeInfo, out: ArrayList<El>, sb: StringBuilder, sw: Int, sh: Int, depth: Int) {
-        if (out.size >= 90 || sb.length > 4200 || depth > 40) return
-        if (++visited > 900 || System.currentTimeMillis() > deadline) return
+        if (out.size >= 110 || sb.length > 5600 || depth > 45) return
+        if (++visited > 1100 || System.currentTimeMillis() > deadline) return
         if (!n.isVisibleToUser) return
         val r = Rect()
         n.getBoundsInScreen(r)
@@ -174,7 +238,7 @@ class SaraAccessibilityService : AccessibilityService() {
                 kind = "input"
                 label = "(secure field, type nahi karungi)"
             } else if (n.isEditable) {
-                kind = "input"
+                kind = if (n.isFocused) "input:FOCUS" else "input"
                 label = if (!txt.isNullOrBlank() && !n.isShowingHintText) txt else "(khali) " + (hint ?: desc ?: "")
             } else if (!txt.isNullOrBlank()) label = txt
             else if (!desc.isNullOrBlank()) label = desc
@@ -190,7 +254,7 @@ class SaraAccessibilityService : AccessibilityService() {
                 val cy = ((r.centerY().toFloat() / sh) * 100).toInt()
                 sb.append('#').append(out.size).append(' ')
                 if (kind.isNotEmpty()) sb.append('[').append(kind).append("] ")
-                sb.append(label.take(70).replace('\n', ' ')).append(" @").append(cx).append(',').append(cy).append('\n')
+                sb.append(label.take(85).replace('\n', ' ')).append(" @").append(cx).append(',').append(cy).append('\n')
             } else if (n.isClickable && n.childCount == 0) {
                 out.add(El(n, r))
                 val id = n.viewIdResourceName?.substringAfterLast('/') ?: "item"
@@ -213,44 +277,87 @@ class SaraAccessibilityService : AccessibilityService() {
         Privacy.log("read_screen", pkg)
         val rs = realSize()
         val out = ArrayList<El>()
-        val sb = StringBuilder("app: $pkg\n(@x,y = screen par jagah, percent mein)\n")
+        val sb = StringBuilder("app: $pkg\n(@x,y = screen par jagah, percent mein; [input:FOCUS] = abhi likha ja raha field)\n")
         visited = 0
-        deadline = System.currentTimeMillis() + 1300L
+        deadline = System.currentTimeMillis() + 1800L
         collect(root, out, sb, rs.x, rs.y, 0)
-        if (visited > 900 || System.currentTimeMillis() > deadline) sb.append("(screen bahut bari thi, upar ka hissa padha; baqi ke liye find_on_screen(text) ya scroll_read use karo)\n")
+        if (visited > 1100 || System.currentTimeMillis() > deadline || out.size >= 110) sb.append("(screen bahut bari thi, upar ka hissa padha; baqi ke liye find_on_screen(text) ya scroll_read use karo)\n")
         els = out
         elsPkg = pkg
         elsAt = System.currentTimeMillis()
         if (out.size < 4) sb.append("(bahut kam items mile: ye app custom-drawn lagti hai. Button chunne ke liye click_visual(description) use karo)\n")
-        return sb.toString().take(6500)
+        return sb.toString().take(7200)
     }
 
-    // ---- typing (tez: focus ke baad foran, lambe text ke liye paste) ----
+    // ---- typing (tez: focus ke baad foran, lambe text ke liye paste, aur sach mein check) ----
+    @Volatile var lastTypeNote = ""
+
     fun typeText(t: String, replace: Boolean = false): Boolean {
-        val root = root() ?: return false
-        var n: AccessibilityNodeInfo? = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-        if (n == null || !n.isEditable) n = bestEditable(root)
-        if (n == null || n.isPassword) return false
+        lastTypeNote = ""
+        val startRoot = root()
+        if (startRoot == null) { lastTypeNote = "screen root nahi mila (app band ya phone lock?)"; return false }
+        var n: AccessibilityNodeInfo? = startRoot.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+        if (n == null || !n.isEditable) n = bestEditable(startRoot)
+        if (n == null) { lastTypeNote = "koi editable input field nahi mila"; return false }
+        if (n.isPassword) { lastTypeNote = "ye password field hai — yahan type nahi karungi"; return false }
         if (!n.isFocused) {
             n.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
             n.performAction(AccessibilityNodeInfo.ACTION_CLICK)
             // focus milte hi aage barho (pehle hamesha 300ms ruk jati thi)
             var w = 0
             while (w < 6) {
-                try { Thread.sleep(40) } catch (e: Exception) { }
+                try { Thread.sleep(45) } catch (_: Exception) { }
                 n.refresh()
                 if (n.isFocused) break
                 w++
             }
+            if (!n.isFocused) {
+                // focus nahi mila: field ke beech mein asli tap, phir refresh
+                val r = Rect(); n.getBoundsInScreen(r)
+                if (r.width() > 0 && r.height() > 0) {
+                    tapPx(r.centerX().toFloat(), r.centerY().toFloat())
+                    try { Thread.sleep(150) } catch (_: Exception) { }
+                }
+                val r2 = root()
+                val f2 = r2?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+                if (f2 != null && f2.isEditable && !f2.isPassword) n = f2 else n?.refresh()
+            }
         }
-        val showing = n.isShowingHintText
-        val cur = if (!replace && n.text != null && !showing) n.text.toString() else ""
+        val node: AccessibilityNodeInfo = n ?: return false
+        val showing = node.isShowingHintText
+        val cur = if (!replace && node.text != null && !showing) node.text.toString() else ""
+        val wanted = cur + t
+        val probeTxt = t.take(24)
         // bahut lamba text: paste ek jhatke mein hota hai, SET_TEXT kai apps mein atak jata hai
-        if (t.length > 700 && pasteInto(n, t, replace, showing)) return true
+        if (t.length > 700 && pasteInto(node, t, replace, showing)) {
+            try { Thread.sleep(90) } catch (_: Exception) { }
+            node.refresh()
+            val now = if (node.isShowingHintText) "" else (node.text?.toString() ?: "")
+            if (now.contains(probeTxt) || now == wanted || node.text == null) { lastTypeNote = "paste se likha"; return true }
+        }
         val b = Bundle()
-        b.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, cur + t)
-        if (n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b)) return true
-        return pasteInto(n, t, replace, showing)
+        b.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, wanted)
+        val set = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b)
+        if (set) {
+            try { Thread.sleep(70) } catch (_: Exception) { }
+            node.refresh()
+            val now = if (node.isShowingHintText) "" else (node.text?.toString() ?: "")
+            if (now.contains(probeTxt) || now == wanted) { lastTypeNote = "SET_TEXT se likha"; return true }
+            try { Thread.sleep(140) } catch (_: Exception) { }
+            node.refresh()
+            val now2 = if (node.isShowingHintText) "" else (node.text?.toString() ?: "")
+            if (now2.contains(probeTxt) || now2 == wanted) { lastTypeNote = "SET_TEXT se likha (thoda late)"; return true }
+        }
+        if (pasteInto(node, t, replace, showing)) {
+            try { Thread.sleep(110) } catch (_: Exception) { }
+            node.refresh()
+            val now3 = if (node.isShowingHintText) "" else (node.text?.toString() ?: "")
+            if (now3.contains(probeTxt) || now3 == wanted || node.text == null) { lastTypeNote = "paste se likha"; return true }
+            lastTypeNote = "paste bheja par field mein text nazar nahi aaya"
+            return false
+        }
+        lastTypeNote = "app ne text nahi liya (SET_TEXT aur paste dono fail)"
+        return false
     }
 
     private fun pasteInto(n: AccessibilityNodeInfo, t: String, replace: Boolean, showing: Boolean): Boolean = try {

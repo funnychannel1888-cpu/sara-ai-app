@@ -98,6 +98,7 @@ object Actions {
                 "web_search" -> { val r = openUrl(ctx, "https://www.google.com/search?q=" + Uri.encode(a.optString("query"))); settle(); done(r) }
                 "remember" -> { if (Store.b("memory", true)) { Store.addFact(a.optString("fact")); done("saved") } else done("memory off hai") }
                 "read_screen" -> done(svc?.readScreen() ?: NOSVC)
+                "watch_screen" -> done(if (svc == null) NOSVC else svc.watchScreen(a.optDouble("seconds", 3.0).toInt()))
                 "see_screen", "analyze_screen" -> if (svc == null) done(NOSVC) else done(Vision.describe(svc, a.optBoolean("deep", false)))
                 "type_text" -> done(if (svc == null) NOSVC else typeIt(svc, a.optString("text"), a.optBoolean("replace", false), a.optBoolean("submit", false)))
                 "read_notifications" -> done(SaraNotificationListener.snapshot())
@@ -128,10 +129,14 @@ object Actions {
     }
 
     private fun typeIt(svc: SaraAccessibilityService, t: String, replace: Boolean, submit: Boolean): String {
-        if (!svc.typeText(t, replace)) return "input field nahi mila. Pehle field par click_text ya click_index karo, ya read_screen se field dhoondo"
-        if (!submit) return "typed"
+        if (t.isEmpty()) return "text khali hai"
+        if (!svc.typeText(t, replace)) {
+            val why = svc.lastTypeNote.ifBlank { "input field nahi mila ya app ne text nahi liya" }
+            return "type NAHI hua: $why. Sahi field par pehle click_text / click_index / tap karo, phir type_text dobara; ya type_in(field, text, submit) use karo. User ko 'likh diya' mat kaho."
+        }
+        if (!submit) return "typed (" + svc.lastTypeNote.ifBlank { "ok" } + ")"
         Thread.sleep(120)
-        return if (svc.submit()) "typed aur enter/send ho gaya" else "typed, par send button nahi mila"
+        return if (svc.submit()) "typed aur enter/send ho gaya" else "typed, par send button nahi mila (click_text('Send') ya press_key('enter') try karo)"
     }
 
     private fun torch(ctx: Context, on: Boolean): String {
@@ -253,7 +258,7 @@ object Actions {
         return (head + sb.toString()).take(15_000)
     }
 
-    private val stepTools = setOf("find_on_screen", "type_in", "open_app", "click_text", "click_index", "type_text", "scroll", "swipe", "press_key", "wait", "tap", "long_press", "click_visual", "read_screen")
+    private val stepTools = setOf("find_on_screen", "type_in", "open_app", "click_text", "click_index", "type_text", "scroll", "swipe", "press_key", "wait", "tap", "long_press", "click_visual", "read_screen", "watch_screen")
 
     /** Ek hi call mein 10 tak qadam (har qadam apni jaanch ke saath). Pehli galti par ruk kar ab ki screen deti hai. */
     private fun doSteps(ctx: Context, svc: SaraAccessibilityService, raw: String): String {

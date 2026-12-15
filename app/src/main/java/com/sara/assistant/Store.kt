@@ -12,7 +12,7 @@ object Store {
 
     fun init(c: Context) { ctx = c.applicationContext; p = ctx.getSharedPreferences("sara", Context.MODE_PRIVATE) }
     /** Ye key-names disk par plain nahi rakhe jate: Android Keystore (AES-GCM) mein encrypt */
-    private val secretKeys = setOf("key", "or_key")
+    private val secretKeys = setOf("key", "or_key", "x_key", "key_extra")
     private val secretCache = java.util.concurrent.ConcurrentHashMap<String, String>()   // Keystore har baar nahi (dheema), ek baar decrypt phir yaad
 
     fun s(k: String, d: String = ""): String {
