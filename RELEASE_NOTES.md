@@ -8,7 +8,7 @@
 - Typing: focus ke liye sirf ek koshish (pehle 6 baar 45ms = ~270ms), phir ek asli tap; lamba text paste se; SET_TEXT fail ho to paste; field na mile to saaf Urdu wajah (`koi editable input field nahi mila`, `ye password field hai`, `app ne text nahi liya`) — jhoot "likh diya" nahi.
 - Har qadam ki had: UI action 8s (open_app 10s, wait 9s), vision 20s, baqi 60s (pehle 150s tak latka reh sakta tha). Had cross ho to saaf wajah ke saath rukti hai, infinite wait nahi. Model call par bhi budget (text 20s, vision 25s).
 - Key check: task chalane ke liye sirf Gemini key zaroori nahi — chaar mein se koi bhi key ho to chalta hai.
-- Compile: is version ka `compile-check` neeche run se check hua (dekho GitHub Actions). Phone par test baaki hai — sirf compile hua, asli speed/typing ka nateeja phone par hi pata chalega.
+- Compile: GitHub Actions `compile-check` GREEN (run 49599299161, `gradle assembleDebug` BUILD SUCCESSFUL). Phone par test baaki hai — sirf compile hua, asli speed/typing ka nateeja phone par hi pata chalega.
 
 
 # v9.24 - 4 API keys + Extra key auto-detect + free models + screen reading/typing (NOT tested on phone)
