@@ -16,21 +16,59 @@ object Llm {
     @Volatile var lastError = ""
     /** Aakhri 429 "roz ki limit / is model ki muft limit 0" thi (intezaar bekar, kal tak ya doosra model). */
     @Volatile var lastDaily = false
+    /** Aakhri 429 web search (Google Search grounding) ke alag quota ki thi: model ki aam limit theek hai. */
+    @Volatile var lastSearchBlocked = false
     private val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
     /** Bade code (poori file) ke liye lamba intezaar */
     private val httpLong = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS).readTimeout(420, TimeUnit.SECONDS).writeTimeout(60, TimeUnit.SECONDS).build()
 
-    private fun friendly(code: Int, body: String): String {
-        val msg = try { JSONObject(body).optJSONObject("error")?.optString("message") ?: "" } catch (e: Exception) { "" }
-        return when (code) {
+    /** Key / token / password kabhi error text mein na aaye (screen ya log par) */
+    private fun mask(t: String): String = t
+        .replace(Regex("AIza[0-9A-Za-z_\\-]{8,}"), "***")
+        .replace(Regex("sk-[A-Za-z0-9_\\-]{8,}"), "***")
+        .replace(Regex("(?i)(x-goog-api-key|api[_-]?key|access_token|token|password)=[^&\\s\"']+"), "$1=***")
+
+    private fun errObj(body: String): JSONObject? = try { JSONObject(body).optJSONObject("error") } catch (_: Exception) { null }
+
+    /** Google ki asli wajah: quota metric (kaun sa quota) + message ke pehle 120 characters. */
+    private fun reason(body: String): String {
+        val e = errObj(body) ?: return mask(body).replace(Regex("\\s+"), " ").trim().take(120)
+        var metric = ""
+        try {
+            val d = e.optJSONArray("details")
+            if (d != null) for (i in 0 until d.length()) {
+                val v = d.optJSONObject(i)?.optJSONArray("violations") ?: continue
+                if (v.length() > 0) { metric = v.optJSONObject(0)?.optString("quotaMetric") ?: ""; if (metric.isNotBlank()) break }
+            }
+        } catch (_: Exception) { }
+        val m = (metric.substringAfterLast('/') + " " + e.optString("message") + " " + e.optString("status")).trim()
+        return mask(m).replace(Regex("\\s+"), " ").trim().take(120)
+    }
+
+    /** Web search (Google Search grounding) ka quota alag metric hota hai - usi ko pehchano. */
+    private fun isSearchQuota(body: String): Boolean {
+        val l = body.lowercase()
+        return l.contains("google_search") || l.contains("grounding") || l.contains("search_requests") || l.contains("search requests")
+    }
+
+    /** Saaf wajah: kaun sa model, HTTP code, aur Google ke message ke pehle 120 characters (bila key/token). */
+    private fun friendly(code: Int, body: String, model: String, search: Boolean): String {
+        val r = reason(body)
+        val who = if (model.isBlank()) "Gemini" else model
+        val head = when (code) {
             500, 502, 503, 504 -> "Gemini par abhi rush hai ($code)"
-            429 -> "Gemini ki limit poori ho gayi (429), thodi der baad try karo"
+            429 -> when {
+                search && isSearchQuota(body) -> "web search (Google Search) ka muft quota/limit poori (429) — normal jawab chalega"
+                body.contains("PerDay", true) || Regex("limit:\\s*0\\b").containsMatchIn(body) -> "Gemini ki roz ki muft limit poori (429)"
+                else -> "Gemini ki limit/throttle (429)"
+            }
             401, 403 -> "API key sahi nahi ya permission nahi ($code)"
             404 -> "Model nahi mila ($code)"
-            else -> "code $code " + msg.take(90)
+            else -> "code $code"
         }
+        return "$who: $head" + (if (r.isNotBlank()) " — $r" else "")
     }
 
     /** hist: (role "user" ya "model", text). Fail hone par null, wajah lastError mein.
@@ -41,6 +79,7 @@ object Llm {
             longWait: Boolean = false, search: Boolean = false, noFallback: Boolean = false, budgetMs: Long = 0L): String? {
         val dl = if (budgetMs > 0) System.currentTimeMillis() + budgetMs else Long.MAX_VALUE
         lastDaily = false
+        lastSearchBlocked = false
         val key = Store.s("key")
         if (key.isEmpty()) { lastError = "API key nahi hai"; return null }
         val first = (modelName ?: Store.s("textmodel", DEFAULT_TEXT_MODEL)).ifEmpty { DEFAULT_TEXT_MODEL }
@@ -93,13 +132,17 @@ object Llm {
                             if (out.isNotEmpty()) return out
                             lastError = "khali jawab"
                         } else {
-                            lastError = friendly(r.code, s)
+                            val searchQuota = useSearch && isSearchQuota(s)
+                            lastError = friendly(r.code, s, model, useSearch)
+                            lastSearchBlocked = searchQuota
                             if (r.code == 400 && useSearch) { useSearch = false; payload = payloadOf(false); retry = true }   // search tool nahi chala: bina search ke
                             if (r.code == 401 || r.code == 403) return null
                             if (r.code == 429 || r.code >= 500) retry = true
                             if (r.code == 429) {
+                                // web search ka quota alag hai: is model ki aam limit theek hai, isi model se bina search jawab chalega.
+                                if (searchQuota) { retry = false; lastDaily = false }
                                 // roz ki limit (PerDay) ho to isi model par intezaar bekar: seedha agla model. Warna Gemini ka bataya hua waqt (max 20 s).
-                                if (s.contains("PerDay", true) || Regex("limit:\\s*0\\b").containsMatchIn(s)) { retry = false; lastDaily = true; lastError = "Gemini ki roz ki muft limit poori (429)" }
+                                else if (s.contains("PerDay", true) || Regex("limit:\\s*0\\b").containsMatchIn(s)) { retry = false; lastDaily = true }
                                 else Regex("\"retryDelay\"\\s*:\\s*\"(\\d+)").find(s)?.groupValues?.get(1)?.toLongOrNull()?.let { waitMs = (it * 1000L).coerceIn(1500L, 20000L) }
                             }
                         }

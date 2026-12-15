@@ -30,6 +30,8 @@ object Research {
         @Volatile var path = ""
         @Volatile var note = ""
         val sources = LinkedHashMap<String, String>()
+        /** Jo sub-sawal (kisi bhi koshish ke baad) fail hue: report mein saaf likhe jate hain. */
+        val missed: MutableList<String> = java.util.Collections.synchronizedList(ArrayList<String>())
         val t0 = System.currentTimeMillis()
     }
 
@@ -37,6 +39,9 @@ object Research {
     @Volatile private var lastDone: Job? = null
     private val pool = Executors.newFixedThreadPool(3)
     private fun dir() = File(Store.dir(), "research").also { it.mkdirs() }
+
+    /** Saaf wajah: kaun sa model, code, message (Llm/Router dono se), had 300 chars. */
+    private fun errText(): String = (Llm.lastError.ifBlank { Router.lastError }).ifBlank { "wajah maloom nahi hui" }.take(300)
 
     private val GATHER = "You are a meticulous research analyst. Use web search. Give concrete facts: names, numbers, dates, definitions, how things work, causes and effects. " +
         "For every important claim name the source (site name and, if known, the URL). If sources disagree, say so. Prefer recent, authoritative and primary sources. No filler, no opinions without evidence. Under 450 words."
@@ -46,10 +51,12 @@ object Research {
         if (q.isBlank()) return "search ke liye sawal do"
         Llm.sources.set(emptyList())
         val r = Router.ask("fast", "You answer factual questions using web search. Be accurate and concise (under 220 words), include the key numbers/dates, and mention which sites the facts come from. If sources disagree or the info is uncertain, say so.", q, 1400, search = true)
-            ?: return "Search nahi ho saka: ${Llm.lastError.ifBlank { Router.lastError }}"
+            ?: return "Search nahi ho saka: ${errText()}"
+        val noSearch = Router.searchWasSkipped()
         val src = (Llm.sources.get() ?: emptyList()).filter { it.second.isNotBlank() }.distinctBy { it.first }.take(4)
         Mind.record("research", "search", "search: $q -> ${r.take(300)}")
-        return r.trim() + (if (src.isNotEmpty()) "\nSources: " + src.joinToString(", ") { it.first.ifBlank { it.second.take(40) } } else "")
+        return r.trim() + (if (noSearch) "\n(is hisse ke liye web search nahi mili — jawab SARA ke apne ilm se hai)" else "") +
+            (if (src.isNotEmpty()) "\nSources: " + src.joinToString(", ") { it.first.ifBlank { it.second.take(40) } } else "")
     }
 
     // ---------------- deep research ----------------
@@ -97,19 +104,44 @@ object Research {
         return if (out.isEmpty()) listOf(Pair(topic, topic)) else out.take(n)
     }
 
-    private fun gatherAll(j: Job, angles: List<Pair<String, String>>, into: StringBuilder) {
+    /**
+     * Har sub-sawal apna alag retry karta hai (3 koshish, beech mein 6 s / 12 s ka intezaar).
+     * Ek fail ho to baqi chalte rehte hain; jo fail hue wo report mein "talash adhoori" note ke saath likhe jate hain.
+     */
+    private fun gatherAll(j: Job, angles: List<Pair<String, String>>, into: StringBuilder): Boolean {
         j.total += angles.size
         val jobs = angles.map { (q, s) ->
             pool.submit(Callable<String> {
                 if (j.stop) return@Callable ""
-                Llm.sources.set(emptyList())
-                val r = Router.ask("fast", GATHER, "OVERALL TOPIC: ${j.topic}\nSUB-QUESTION: $q\nSEARCH FOR: $s", 2300, search = true)
-                val src = Llm.sources.get() ?: emptyList()
-                synchronized(j) { for ((t, u) in src) if (u.isNotBlank()) j.sources.putIfAbsent(u, t.ifBlank { u.take(40) }); j.finished++ }
-                if (r == null) { j.note = Llm.lastError.ifBlank { Router.lastError }; "" } else "### $q\n$r\n"
+                var attempt = 0
+                var r: String? = null
+                var skipped = false
+                var why = ""
+                while (r == null && attempt < 3 && !j.stop) {
+                    attempt++
+                    Llm.sources.set(emptyList())
+                    r = Router.ask("fast", GATHER, "OVERALL TOPIC: ${j.topic}\nSUB-QUESTION: $q\nSEARCH FOR: $s", 2300, search = true)
+                    skipped = Router.searchWasSkipped()
+                    val src = Llm.sources.get() ?: emptyList()
+                    synchronized(j) { for ((t, u) in src) if (u.isNotBlank()) j.sources.putIfAbsent(u, t.ifBlank { u.take(40) }) }
+                    if (r == null && attempt < 3 && !j.stop) {
+                        why = errText()
+                        j.phase = "talash: ek hissa ruka, dobara koshish (${attempt + 1}/3)"
+                        try { Thread.sleep(6000L * attempt) } catch (_: InterruptedException) { }
+                    }
+                }
+                synchronized(j) {
+                    j.finished++
+                    if (r == null) { j.missed.add(q.take(80)); if (j.note.isBlank()) j.note = why.ifBlank { "wajah maloom nahi hui" } }
+                }
+                if (r == null) "" else "### $q\n$r\n" + (if (skipped) "(is hisse ke liye web search nahi mili — jawab SARA ke apne ilm se)\n" else "")
             })
         }
-        for (f in jobs) { val t = try { f.get(150, TimeUnit.SECONDS) } catch (_: Exception) { "" }; if (t.isNotBlank()) into.append(t).append('\n') }
+        var any = false
+        for (f in jobs) { val t = try { f.get(300, TimeUnit.SECONDS) } catch (_: Exception) { "" }; if (t.isNotBlank()) { any = true; into.append(t).append('\n') } }
+        val miss = synchronized(j) { j.missed.toList() }
+        if (miss.isNotEmpty()) into.append("\nNOTE (talash adhoori rahi): in hisson ka jawab web se nahi mil saka - ").append(miss.joinToString("; ")).append('\n')
+        return any
     }
 
     private fun run(ctx: Context, j: Job) {
@@ -119,8 +151,8 @@ object Research {
         if (j.stop) { j.done = true; j.note = "roka gaya"; j.failed = true; finish(ctx, j); return }
         val found = StringBuilder()
         j.phase = "web par talash (${angles.size} zaviye)"
-        gatherAll(j, angles, found)
-        if (found.isBlank()) { j.failed = true; j.done = true; j.note = j.note.ifBlank { "kuch nahi mila" } + " (Gemini ka muft quota/limit ho sakta hai, thodi der baad dobara)"; finish(ctx, j); return }
+        val got = gatherAll(j, angles, found)
+        if (!got || found.isBlank()) { j.failed = true; j.done = true; j.note = (j.note.ifBlank { "kuch nahi mila" }) + " (Gemini/Google Search ka muft quota ya limit; thodi der baad dobara)"; finish(ctx, j); return }
         // dusra daur: kamiyan aur tazaad
         val rounds = when (j.depth) { "quick" -> 0; "max" -> 2; else -> 1 }
         for (r in 1..rounds) {
@@ -139,11 +171,18 @@ object Research {
         val lang = Store.s("lang", "Urdu")
         val src = j.sources.entries.toList().take(40)
         val srcText = src.mapIndexed { i, e -> "[${i + 1}] ${e.value} - ${e.key}" }.joinToString("\n")
-        val rep = Router.ask("plan", "You are an expert analyst writing a complete, accurate research report. Use ONLY the findings given; where they conflict or are weak, say so; never invent facts, numbers or sources.",
-            "TOPIC: ${j.topic}\nWrite in $lang (Roman script is fine for Urdu/Hinglish). Structure: 1) KHULASA (5 short lines) 2) MUKHYA BAATEIN (bullets, with numbers/dates) 3) TAFSEEL (sections with headings) " +
-                "4) ZAVIYE / IKHTILAF (where sources disagree or it is uncertain) 5) AMLI MASHWARA (what the reader should do or check) 6) SOURCES (numbered list from the list below; cite like [3] in the text).\n" +
-                "FINDINGS:\n${found.toString().take(70_000)}\n\nSOURCES:\n$srcText", 7000, long = true)
-        if (rep.isNullOrBlank()) { j.failed = true; j.done = true; j.note = "report nahi ban saki: ${Llm.lastError.ifBlank { Router.lastError }}"; finish(ctx, j); return }
+        val repPrompt = "TOPIC: ${j.topic}\nWrite in $lang (Roman script is fine for Urdu/Hinglish). Structure: 1) KHULASA (5 short lines) 2) MUKHYA BAATEIN (bullets, with numbers/dates) 3) TAFSEEL (sections with headings) " +
+            "4) ZAVIYE / IKHTILAF (where sources disagree or it is uncertain) 5) AMLI MASHWARA (what the reader should do or check) 6) SOURCES (numbered list from the list below; cite like [3] in the text).\n" +
+            "AGAR findings mein 'talash adhoori' ya 'web search nahi mili' likha ho to report mein saaf batao ke kaun sa hissa web search ke baghair hai.\n" +
+            "FINDINGS:\n${found.toString().take(70_000)}\n\nSOURCES:\n$srcText"
+        val repSys = "You are an expert analyst writing a complete, accurate research report. Use ONLY the findings given; where they conflict or are weak, say so; never invent facts, numbers or sources."
+        var rep = Router.ask("plan", repSys, repPrompt, 7000, long = true)
+        if (rep.isNullOrBlank()) {
+            j.phase = "report dobara (10 s intezaar)"
+            try { Thread.sleep(10_000) } catch (_: InterruptedException) { }
+            if (!j.stop) rep = Router.ask("plan", repSys, repPrompt, 7000, long = true)
+        }
+        if (rep.isNullOrBlank()) { j.failed = true; j.done = true; j.note = "report nahi ban saki: ${errText()}"; finish(ctx, j); return }
         j.report = rep.trim()
         try {
             val f = File(dir(), "research_" + j.topic.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').take(40).ifEmpty { "topic" } + "_" + (System.currentTimeMillis() / 1000) + ".md")

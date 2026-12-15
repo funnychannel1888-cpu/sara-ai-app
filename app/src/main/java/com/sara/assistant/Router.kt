@@ -16,8 +16,12 @@ import java.util.concurrent.TimeUnit
  *
  *   Router.refresh(force)      : dono keys se list laana aur save karna (24 ghante cache)
  *   Router.ask(role, ...)      : best model chain se jawab
+ *   Router.onKeyChanged()      : key badalne par saare cooldown/dead/limit flags saaf (memory mein hain, Store mein nahi)
  *   Store "bmodels"            : (optional) apni marzi ki list, comma se alag. OpenRouter model ke aage "or:" lagao.
  *   Store "bmode"              : Auto | Gemini | OpenRouter
+ *
+ * Note: web search (Google Search grounding) ka quota Gemini ki aam text limit se ALAG hota hai, is liye
+ * search call ki cooldown "model|gs" key par lagti hai aur 429 par wahi sawal bina search ke dobara poochha jata hai.
  */
 object Router {
     class M(val id: String, val prov: String, val ctx: Int, val maxOut: Int, val free: Boolean) {
@@ -29,8 +33,14 @@ object Router {
     @Volatile private var lastTry = 0L
     private var cache: List<M> = emptyList()
     private var cacheAt = 0L
-    private val cool = HashMap<String, Long>()          // provider -> kab tak chhodo
-    private val dead = HashSet<String>()                // is session mein na chalne wale model
+    // Cooldown / dead flags sirf memory mein hain (Store mein kuch nahi) - lekin inhe key badalne par
+    // hamesha saaf karna zaroori hai, warna purani key ka 3 ghante wala "roz ki limit" flag nayi key par bhi laga rehta hai.
+    // Search ki cooldown alag rakhi jati hai ("|gs"), taake web search ka quota khatam hone se normal jawab band na ho.
+    private val cool = java.util.concurrent.ConcurrentHashMap<String, Long>()   // model (ya model|gs) -> kab tak chhodo
+    private val dead: MutableSet<String> = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())   // is session mein na chalne wale model
+    /** Aakhri jawab web search ke baghair diya gaya? (Research report mein likhne ke liye, is thread ka) */
+    private val skipNow = ThreadLocal<Boolean>()
+    @Volatile var lastSearchSkipped = false
     private val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
     private val httpLong = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(420, TimeUnit.SECONDS).writeTimeout(60, TimeUnit.SECONDS).build()
     private fun catFile() = File(Store.dir(), "models.json")
@@ -116,6 +126,21 @@ object Router {
     fun refreshAsync(onDone: ((String) -> Unit)? = null) {
         Thread { val r = try { refresh(true) } catch (e: Throwable) { "list nahi mili: ${e.message}" }; onDone?.invoke(r) }.start()
     }
+
+    /**
+     * Key badalne par: purani key ke saare cooldown / dead / roz-ki-limit / search-quota flags saaf.
+     * (Memory mein hain, isliye yahi ek jagah se saaf hote hain. Store mein inke liye koi key nahi hai.)
+     */
+    fun onKeyChanged() {
+        cool.clear(); dead.clear()
+        Llm.lastDaily = false; Llm.lastSearchBlocked = false; Llm.lastError = ""
+        lastError = ""; last = ""; lastTry = 0L
+        lastSearchSkipped = false; skipNow.set(false)
+        cache = emptyList(); cacheAt = 0L          // nayi key se taza list (refresh) aayegi
+    }
+
+    /** Is thread ka aakhri jawab web search ke baghair tha? */
+    fun searchWasSkipped(): Boolean = skipNow.get() == true
 
     fun summary(): String {
         load()
@@ -221,11 +246,33 @@ object Router {
     }
 
     // ---------------- ask ----------------
+    private fun ckOf(m: M, search: Boolean): String = (if (m.prov == "gem") m.shown else "or") + (if (search) "|gs" else "")
+
     /**
      * role: plan | code | review | fast. Fail hone par null (wajah lastError / Llm.lastError mein).
      * avoid: is model ko aakhri mein rakho (review ke liye: jis ne code likha tha wo na ho).
+     * search=true wali call limit se fail ho (aksar Google Search grounding ka alag quota) to usi sawal ko
+     * bina search ke dobara poochha jata hai - jawab milta hai, bas us hisse ke liye "web search nahi mili" note.
      */
     fun ask(role: String, system: String, user: String, max: Int, json: Boolean = false, search: Boolean = false, avoid: String = "", long: Boolean = false): String? {
+        skipNow.set(false)
+        lastSearchSkipped = false
+        val out = askChain(role, system, user, max, json, search, avoid, long)
+        if (out != null || !search) return out
+        val e1 = (Llm.lastError.ifBlank { lastError }).take(150)
+        skipNow.set(true)
+        lastSearchSkipped = true
+        val note = "\n\n[WEB SEARCH ABHI NAHI MILI: is hisse ka jawab apne ilm se do aur saaf likho ke is hisse mein web search/taza sources nahi mile. Jhooth ya man-gadhant sources na banao.]"
+        val out2 = askChain(role, system, user + note, max, json, false, avoid, long)
+        if (out2 != null) return out2
+        val e2 = Llm.lastError.ifBlank { lastError }
+        lastError = "web search fail ($e1) | bina search bhi fail ($e2)".take(300)
+        Llm.lastError = lastError
+        return null
+    }
+
+    /** Ek daur: model chain par koshish (search jaisa diya gaya waisa hi). */
+    private fun askChain(role: String, system: String, user: String, max: Int, json: Boolean, search: Boolean, avoid: String, long: Boolean): String? {
         load()
         val nowT = System.currentTimeMillis()
         if (cache.isEmpty()) { if (nowT - lastTry > 600_000L) try { refresh(false) } catch (_: Throwable) { } }
@@ -237,13 +284,16 @@ object Router {
         for (m in ch) {
             if (tried >= 6) break
             if (m.shown in dead) continue
-            val ck = if (m.prov == "gem") m.shown else "or"
+            val ck = ckOf(m, search)
             if ((cool[ck] ?: 0L) > System.currentTimeMillis()) continue
             tried++
             val out: String? = if (m.prov == "gem") {
                 Llm.ask(system, listOf(Pair("user", user)), if (m.maxOut > 0) minOf(max, m.maxOut) else max, json, null, m.id, long, search, true)
-                    .also { if (it == null && (Llm.lastError.contains("limit") || Llm.lastError.contains("429"))) cool[ck] = System.currentTimeMillis() + (if (Llm.lastDaily) 3 * 3600_000L else 45_000L)
-                        if (it == null && Llm.lastError.contains("Model nahi mila")) dead.add(m.shown) }
+                    .also {
+                        if (it == null && (Llm.lastError.contains("limit") || Llm.lastError.contains("429")))
+                            cool[ck] = System.currentTimeMillis() + (if (Llm.lastDaily) 3 * 3600_000L else if (Llm.lastSearchBlocked) 20 * 60_000L else 45_000L)
+                        if (it == null && Llm.lastError.contains("Model nahi mila")) dead.add(m.shown)
+                    }
             } else orAsk(m, system, user, max, long)
             if (!out.isNullOrBlank()) { last = m.shown; return out }
             if (m.prov == "or") Llm.lastError = lastError
@@ -251,9 +301,15 @@ object Router {
         if (tried == 0 && ch.isNotEmpty()) {
             // sab ki roz ki limit poori (lamba cooldown): intezaar aur dobara koshish bekar
             val nowC = System.currentTimeMillis()
-            val soon = ch.mapNotNull { cool[if (it.prov == "gem") it.shown else "or"] }.minOrNull() ?: 0L
+            val soon = ch.mapNotNull { cool[ckOf(it, search)] }.minOrNull() ?: 0L
             if (soon - nowC > 10 * 60_000L) {
-                lastError = "Gemini ki roz ki muft limit poori. Kal dobara koshish karo ya OpenRouter ki muft key lagao"
+                val mins = ((soon - nowC) / 60_000L).coerceAtLeast(1)
+                val head = when {
+                    Llm.lastDaily -> "Gemini ki roz ki muft limit poori (429)"
+                    search && Llm.lastSearchBlocked -> "web search (Google Search) ka muft quota poori (429)"
+                    else -> "Gemini ka limit/quota poori (429)"
+                }
+                lastError = "$head — saare models ~$mins minute cooldown mein. Kal dobara koshish karo ya OpenRouter ki muft key lagao"
                 Llm.lastError = lastError
                 return null
             }
@@ -295,7 +351,7 @@ object Router {
                         return null
                     }
                     val msg = try { JSONObject(s).optJSONObject("error")?.optString("message") ?: "" } catch (_: Exception) { "" }
-                    lastError = "OpenRouter ${m.id}: code ${r.code} ${msg.take(80)}"
+                    lastError = "OpenRouter ${m.id}: code ${r.code} ${msg.replace(Regex("\\s+"), " ").trim().take(120)}"
                     when (r.code) {
                         401, 403 -> { cool["or"] = System.currentTimeMillis() + 10 * 60_000L; return null }
                         402 -> { cool["or"] = System.currentTimeMillis() + 10 * 60_000L; lastError = "OpenRouter par is model ke liye credit chahiye (402): SARA paid model use nahi karti"; return null }

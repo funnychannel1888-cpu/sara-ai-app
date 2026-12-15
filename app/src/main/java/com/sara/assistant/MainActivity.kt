@@ -2211,7 +2211,8 @@ class MainActivity : Activity(), Brain.UI {
             val key = e.text.toString().trim()
             if (key.isBlank()) { res.text = "API key khali hai."; return@setOnClickListener }
             Store.put("key", key)
-            Router.refreshAsync { r -> runOnUiThread { toast("Gemini key analyze: $r") } }
+            Router.onKeyChanged()   // purani key ke cooldown / dead / roz-ki-limit / search-quota flags saaf
+            Router.refreshAsync { r -> runOnUiThread { toast("Gemini key save + limits reset: $r") } }
             dlg.dismiss()
             render()
         }
@@ -2268,6 +2269,7 @@ class MainActivity : Activity(), Brain.UI {
             val key = e.text.toString().trim()
             if (key.isBlank()) { res.text = "API key khali hai."; return@setOnClickListener }
             Store.put("or_key", key)
+            Router.onKeyChanged()   // purani key ke cooldown / dead / limit flags saaf
             Router.refreshAsync { r -> runOnUiThread { toast("OpenRouter key analyze + save: $r") } }
             dlg.dismiss()
             render()
