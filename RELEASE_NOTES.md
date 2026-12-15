@@ -1,3 +1,9 @@
+# v9.20 - API limit fix for Website Studio / Builder (NOT compiled / NOT tested)
+- Router.kt: cooldown ab har Gemini model ka alag (pehle ek model par 429 aata to SAARE Gemini models 45 s band ho jate the, aur "pro" sab se pehle chunne ki wajah se flash tak baat pahunchti hi nahi thi). Roz ki limit / "limit: 0" par us model ko 3 ghante chhoda jata hai; sab model aise hon to foran saaf wajah ke saath ruk jata hai (4 s sone aur cool.clear() ka chakkar band).
+- Llm.kt: naya Llm.lastDaily (429 PerDay ya "limit: 0" pehchane).
+- Builder.kt: roz ki limit par 8 baar 25-100 s intezaar nahi (pehle 7+ minute zaaya hote the): seedha saaf jawab.
+- Studio.kt: brief (plan) 24 ghante tak yaad: dobara koshish par sirf code ki call. Fail hone par saaf Urdu wajah + kya karna hai (OpenRouter muft key / kal / 5-10 minute baad).
+
 # v9.19 - Website Studio (NOT compiled / NOT tested)
 - Studio.kt (naya): build_website(goal, name?, style?) = sochna (brief) -> poori responsive website ek index.html mein -> local jaanch (adhoori file, { }, getElementById ids) -> zaroorat par sirf theek karne ki call -> save/PWA/Documents/SARA. Sirf 2-4 API calls (pehle 20-60), voice model HTML tool-argument mein nahi likhta. 6 styles (Figma "SARA Website Studio - Style Kit"): aurora, clean, warm, luxe, fresh, pop. User ki pasand/pichli sites Store "studio_prefs" aur remember facts se yaad.
 - Actions.kt/GeminiLive.kt/Brain.kt: naya tool build_website, prompt mein "sabse pehle ye"; purana build_project (backend/admin) aur create_website jaise the waise (fallback).

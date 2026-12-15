@@ -237,17 +237,26 @@ object Router {
         for (m in ch) {
             if (tried >= 6) break
             if (m.shown in dead) continue
-            if ((cool[m.prov] ?: 0L) > System.currentTimeMillis()) continue
+            val ck = if (m.prov == "gem") m.shown else "or"
+            if ((cool[ck] ?: 0L) > System.currentTimeMillis()) continue
             tried++
             val out: String? = if (m.prov == "gem") {
                 Llm.ask(system, listOf(Pair("user", user)), if (m.maxOut > 0) minOf(max, m.maxOut) else max, json, null, m.id, long, search, true)
-                    .also { if (it == null && (Llm.lastError.contains("limit") || Llm.lastError.contains("429"))) cool["gem"] = System.currentTimeMillis() + 45_000L
+                    .also { if (it == null && (Llm.lastError.contains("limit") || Llm.lastError.contains("429"))) cool[ck] = System.currentTimeMillis() + (if (Llm.lastDaily) 3 * 3600_000L else 45_000L)
                         if (it == null && Llm.lastError.contains("Model nahi mila")) dead.add(m.shown) }
             } else orAsk(m, system, user, max, long)
             if (!out.isNullOrBlank()) { last = m.shown; return out }
             if (m.prov == "or") Llm.lastError = lastError
         }
         if (tried == 0 && ch.isNotEmpty()) {
+            // sab ki roz ki limit poori (lamba cooldown): intezaar aur dobara koshish bekar
+            val nowC = System.currentTimeMillis()
+            val soon = ch.mapNotNull { cool[if (it.prov == "gem") it.shown else "or"] }.minOrNull() ?: 0L
+            if (soon - nowC > 10 * 60_000L) {
+                lastError = "Gemini ki roz ki muft limit poori. Kal dobara koshish karo ya OpenRouter ki muft key lagao"
+                Llm.lastError = lastError
+                return null
+            }
             // sab cooldown mein: thodi der ruk kar sab se pehle wale ko ek aur mauka
             try { Thread.sleep(4000) } catch (_: InterruptedException) { }
             cool.clear()

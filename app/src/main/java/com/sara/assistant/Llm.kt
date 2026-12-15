@@ -14,6 +14,8 @@ object Llm {
     /** Aakhri search-wale jawab ke sources (is thread ke): (title, url) */
     val sources = ThreadLocal<List<Pair<String, String>>>()
     @Volatile var lastError = ""
+    /** Aakhri 429 "roz ki limit / is model ki muft limit 0" thi (intezaar bekar, kal tak ya doosra model). */
+    @Volatile var lastDaily = false
     private val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
     /** Bade code (poori file) ke liye lamba intezaar */
@@ -38,6 +40,7 @@ object Llm {
             json: Boolean = false, image: ByteArray? = null, modelName: String? = null,
             longWait: Boolean = false, search: Boolean = false, noFallback: Boolean = false, budgetMs: Long = 0L): String? {
         val dl = if (budgetMs > 0) System.currentTimeMillis() + budgetMs else Long.MAX_VALUE
+        lastDaily = false
         val key = Store.s("key")
         if (key.isEmpty()) { lastError = "API key nahi hai"; return null }
         val first = (modelName ?: Store.s("textmodel", DEFAULT_TEXT_MODEL)).ifEmpty { DEFAULT_TEXT_MODEL }
@@ -96,7 +99,7 @@ object Llm {
                             if (r.code == 429 || r.code >= 500) retry = true
                             if (r.code == 429) {
                                 // roz ki limit (PerDay) ho to isi model par intezaar bekar: seedha agla model. Warna Gemini ka bataya hua waqt (max 20 s).
-                                if (s.contains("PerDay", true)) retry = false
+                                if (s.contains("PerDay", true) || Regex("limit:\\s*0\\b").containsMatchIn(s)) { retry = false; lastDaily = true; lastError = "Gemini ki roz ki muft limit poori (429)" }
                                 else Regex("\"retryDelay\"\\s*:\\s*\"(\\d+)").find(s)?.groupValues?.get(1)?.toLongOrNull()?.let { waitMs = (it * 1000L).coerceIn(1500L, 20000L) }
                             }
                         }

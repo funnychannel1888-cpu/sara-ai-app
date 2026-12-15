@@ -135,7 +135,17 @@ object Studio {
             (if (past.isNotBlank()) "\n\nEARLIER SITES (keep the owner's taste consistent, do not copy):\n" + past else "") +
             "\n\nOwner's usual language: " + Store.s("lang", "Urdu")
         var plan: JSONObject? = null
-        if (!Builder.stopped(st)) plan = Builder.jsonOf(Builder.ask(PLANNER, planUser, 2800, true, false, "plan"))
+        // pichli koshish ka brief (24 ghante tak) dobara use: ek API call bachti hai
+        val pk = "sp_" + goal.trim().lowercase().hashCode()
+        val cached = Store.s(pk, "")
+        if (cached.contains("|")) {
+            val ts = cached.substringBefore("|").toLongOrNull() ?: 0L
+            if (System.currentTimeMillis() - ts < 24 * 3600_000L) plan = Builder.jsonOf(cached.substringAfter("|"))
+        }
+        if (plan == null && !Builder.stopped(st)) {
+            plan = Builder.jsonOf(Builder.ask(PLANNER, planUser, 2800, true, false, "plan"))
+            if (plan != null) Store.put(pk, System.currentTimeMillis().toString() + "|" + plan.toString())
+        }
         val planText = if (plan != null) plan.toString().take(6000)
             else "{\"title\":\"" + st.name + "\",\"note\":\"brief nahi ban saka, owner ki baat se seedha banao\",\"sections\":[\"hero\",\"about\",\"services or products\",\"why us\",\"gallery or testimonials\",\"contact\"]}"
         if (plan == null) Builder.say(st, "Brief nahi bana (API), seedha website bana rahi hoon")
@@ -149,7 +159,7 @@ object Studio {
             "\n\nWrite the complete index.html now."
         var html = Builder.strip(Builder.ask(CODER, codeUser, 24000, false, false, "code") ?: "")
         if (html.length < 200) {
-            Builder.finish(ctx, st, "failed", "website ka code nahi ban saka: " + (Llm.lastError + " " + Router.lastError).trim().take(120) + ". Thodi der baad dobara kaho.")
+            Builder.finish(ctx, st, "failed", "website ka code nahi ban saka. " + why())
             return
         }
 
@@ -195,6 +205,18 @@ object Studio {
             (if (url.isNotEmpty()) " Link (Chrome mein kholo): $url" else "") +
             (if (pub.isNotEmpty()) " Files app: $pub." else "") +
             " Badlav chahiye to batao (rang, text, naya section): usi ko badlungi, nayi nahi banaungi.")
+    }
+
+    /** API fail hone ki wajah aam zabaan mein + kya karna hai */
+    private fun why(): String {
+        val raw = (Llm.lastError + " " + Router.lastError).trim()
+        val e = raw.lowercase()
+        return when {
+            e.contains("roz ki") -> "Aaj ki muft Gemini limit poori ho gayi. Kal dobara kaho, ya Settings > AI Brain mein OpenRouter ki muft key daalo: phir foran chalegi. Brief save hai, dobara banana jaldi hoga."
+            e.contains("429") || e.contains("limit") || e.contains("rush") -> "API ki limit thori der ke liye poori hai. 5 se 10 minute baad 'website dobara banao' kaho: brief save hai, sirf code ki call bachegi."
+            e.contains("key") -> "API key sahi nahi ya nahi mili. Settings > AI Brain mein check karo."
+            else -> raw.take(140) + " Thodi der baad dobara kaho."
+        }
     }
 
     // ---------------- checks ----------------

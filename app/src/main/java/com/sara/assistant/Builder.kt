@@ -116,6 +116,7 @@ DESIGN (this is what makes the product feel professional):
             lastCallAt = System.currentTimeMillis()
             if (r != null) return r
             val err = (Llm.lastError + " " + Router.lastError).lowercase()
+            if (err.contains("roz ki")) { cur?.let { say(it, "Aaj ki muft API limit poori hai") }; return null }
             val limited = err.contains("429") || err.contains("limit") || err.contains("quota") || err.contains("rush") || err.contains("503")
             if (!limited || round >= 8 || stopFlag) return null
             val wait = minOf(25 + (round + 1) * 15, 100)
