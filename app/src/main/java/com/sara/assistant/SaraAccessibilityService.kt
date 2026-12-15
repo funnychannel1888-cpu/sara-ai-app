@@ -303,22 +303,16 @@ class SaraAccessibilityService : AccessibilityService() {
         if (n == null) { lastTypeNote = "koi editable input field nahi mila"; return false }
         if (n.isPassword) { lastTypeNote = "ye password field hai — yahan type nahi karungi"; return false }
         if (!n.isFocused) {
+            // focus ke liye sirf ek koshish, phir ek asli tap (6 baar ka loop nahi)
             n.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
             n.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-            // focus milte hi aage barho (pehle hamesha 300ms ruk jati thi)
-            var w = 0
-            while (w < 6) {
-                try { Thread.sleep(45) } catch (_: Exception) { }
-                n.refresh()
-                if (n.isFocused) break
-                w++
-            }
+            try { Thread.sleep(80) } catch (_: Exception) { }
+            n.refresh()
             if (!n.isFocused) {
-                // focus nahi mila: field ke beech mein asli tap, phir refresh
                 val r = Rect(); n.getBoundsInScreen(r)
                 if (r.width() > 0 && r.height() > 0) {
                     tapPx(r.centerX().toFloat(), r.centerY().toFloat())
-                    try { Thread.sleep(150) } catch (_: Exception) { }
+                    try { Thread.sleep(120) } catch (_: Exception) { }
                 }
                 val r2 = root()
                 val f2 = r2?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
@@ -686,7 +680,7 @@ class SaraAccessibilityService : AccessibilityService() {
     // ---- screenshot -> Gemini Live ----
     fun screenshot(done: (String) -> Unit) {
         Privacy.log("analyze_screen", activePkg())
-        screenshotBytes(900, 70) { b ->
+        screenshotBytes(720, 60) { b ->
             if (b != null) { Brain.gl?.sendImage(b); done("screenshot bhej diya, ab usse dekhkar batao") }
             else done(readScreen())
         }

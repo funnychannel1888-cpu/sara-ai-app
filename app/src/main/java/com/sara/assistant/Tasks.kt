@@ -80,7 +80,7 @@ object Tasks {
         if (g.isEmpty()) return "task khali hai"
         if (running) return "Pehle se ek task chal raha hai: ${current?.goal?.take(60)}. Pehle usse roko ya khatam hone do."
         if (SaraAccessibilityService.inst == null) return "Phone control (Accessibility) OFF hai. Settings > Permissions se ON karo."
-        if (Store.s("key").isBlank()) return "Pehle Gemini API key daalo"
+        if (!Keys.gemSet() && !Keys.orSet() && !Keys.xaiSet() && !Keys.extraSet()) return "Pehle koi API key daalo (Gemini / OpenRouter / Grok / Extra)"
         val app = ctx.applicationContext
         val t = Task(System.currentTimeMillis(), g, "running", "", System.currentTimeMillis(), 0L, ArrayList())
         current = t
@@ -148,8 +148,9 @@ object Tasks {
             "FINAL PUBLISH RULE: Public ya na-wapas-hone wali aakhri action (Post, Publish, Upload, Create channel, Send, Submit, Save changes) dabane se PEHLE ek baar need_user se poochho ('X kar doon?') aur resume ke baad hi dabao. Us ke baad dobara mat poochho."
         else "User ne final confirm band kiya hai: publish/post/upload seedha kar sakti ho."
         return """You are SARA's task agent. You operate an Android phone for $me through an accessibility tool. You work step by step toward the GOAL.
-Each turn you receive: GOAL, NOTES, recent STEP history and the current SCREEN as a numbered list ("#N [kind] text @x,y"). Answer with ONE JSON object only:
-{"thought":"short reason","action":"<name>","args":{...}}
+Each turn you receive: GOAL, NOTES, recent STEP history and the current SCREEN as a numbered list ("#N [kind] text @x,y"). Answer with ONE JSON object only. Ek call mein 1 se 4 actions de sakti ho (actions list):
+{"thought":"short reason","actions":[{"action":"<name>","args":{...}},{"action":"<name>","args":{...}}]}
+(sirf ek action ho to {"action":"<name>","args":{...}} bhi theek hai)
 ACTIONS:
 - open_app {name} - open an installed app by label (YouTube, TikTok, CapCut, ChatGPT, Claude, Chrome, Gallery, Play Store...)
 - read_screen {} - re-read the screen (you already get it every turn; use after wait)
@@ -177,7 +178,8 @@ ACTIONS:
 - need_user {message} - pause and ask the user for help (login, captcha, OTP, phone verification, payment, permission dialogs you cannot pass, or the final-confirm rule)
 - done {summary} - goal fully achieved; fail {reason} - impossible even with help
 RULES:
-- One action per turn. Use the CURRENT screen numbers only; after any action the screen changes.
+- Ek jawab mein 1-4 actions do. Jab sequence saaf ho (jaise input field tap -> type -> send, ya scroll -> item tap) to 2-4 actions ek saath do; warna 1. Screen badalne par list khud ruk jati hai aur nayi screen milti hai. CURRENT screen numbers hi use karo.
+- Final publish/send/delete/confirm wala action akela rakho aur us se pehle need_user se poochho (agar final confirm ON hai).
 - Never type passwords, PINs, OTP, card numbers. Never pay or buy. If a login, captcha or verification appears, use need_user.
 - If an app is not installed: install_app, wait, click Install, poll app_installed (wait 10s between), then open_app.
 - Action results beginning with NAHI hua or WARNING mean the click did NOT work: never assume it did. Use click_visual or another way.
@@ -204,22 +206,46 @@ $facts"""
         return try { JSONObject(s.substring(a, b + 1)) } catch (e: Exception) { null }
     }
 
+    private val uiStep = setOf("find_on_screen", "type_in", "open_app", "click_text", "click_index", "type_text",
+        "scroll", "swipe", "press_key", "wait", "tap", "long_press", "read_screen", "watch_screen",
+        "click_visual", "see_screen", "analyze_screen", "copy_text")
+
+    /** Har qadam ki waqt ki had: UI 8s, vision 20s, lambe kaam 60s (infinite wait kabhi nahi). */
+    private fun timeoutFor(name: String): Long = when {
+        name == "wait" -> 9_000L
+        name == "open_app" -> 10_000L
+        name == "click_visual" || name == "see_screen" || name == "analyze_screen" -> 20_000L
+        name in uiStep -> 8_000L
+        else -> 60_000L
+    }
+
     private fun runAction(ctx: Context, name: String, args: JSONObject): String {
         val latch = CountDownLatch(1)
         val res = arrayOf("")
         try {
             Actions.run(ctx, name, args) { r -> res[0] = r; latch.countDown() }
         } catch (e: Throwable) { return "error: ${e.message}" }
-        if (!latch.await(150, TimeUnit.SECONDS)) return "action ne bahut der laga di (timeout)"
+        val waitMs = timeoutFor(name)
+        if (!latch.await(waitMs, TimeUnit.MILLISECONDS))
+            return "action ne ${waitMs / 1000}s se zyada laga diya — ruk gayi ($name)"
         return res[0]
     }
 
-    private fun shot(svc: SaraAccessibilityService): ByteArray? {
-        val latch = CountDownLatch(1)
-        val res = arrayOfNulls<ByteArray>(1)
-        svc.screenshotBytes { b -> res[0] = b; latch.countDown() }
-        latch.await(6, TimeUnit.SECONDS)
-        return res[0]
+    private fun badResult(r: String): Boolean =
+        r.startsWith("WARNING") || r.startsWith("error") || r.contains("NAHI hua") ||
+            r.contains("laga diya") || r.contains("atka") || r.contains("timeout")
+
+    private val openGoal = Regex("^\\s*(?:open|kholo|khol|chalao|launch|start)\\s+(.+)$", RegexOption.IGNORE_CASE)
+
+    /** Goal ke shuru mein "open/kholo <app>" ho to app seedha intent se kholo (model call bachao). */
+    private fun appFromGoal(goal: String): String? {
+        val m = openGoal.find(goal.trim()) ?: return null
+        var rest = m.groupValues[1].trim()
+        val cut = Regex("\\s+(?:and|aur|phir|then|ya|mein|me|par|search|dhoondo)\\s+", RegexOption.IGNORE_CASE).find(rest)
+        if (cut != null) rest = rest.substring(0, cut.range.first).trim()
+        if (rest.length !in 2..30) return null
+        if (rest.contains("http", true) || rest.contains("/") || rest.contains(".")) return null
+        return rest
     }
 
     private fun sleep(ms: Long) { try { Thread.sleep(ms) } catch (e: InterruptedException) { } }
@@ -239,6 +265,29 @@ $facts"""
         return true
     }
 
+    /** Tasveer (JPEG 720/q60) — sirf jab accessibility list kam ho (custom/WebView/game). */
+    private fun shot(svc: SaraAccessibilityService): ByteArray? {
+        val latch = CountDownLatch(1)
+        val res = arrayOfNulls<ByteArray>(1)
+        svc.screenshotBytes(720, 60) { b -> res[0] = b; latch.countDown() }
+        latch.await(4, TimeUnit.SECONDS)
+        return res[0]
+    }
+
+    private fun fastOpen(ctx: Context, t: Task): Boolean {
+        val app = appFromGoal(t.goal) ?: return false
+        val t0 = System.currentTimeMillis()
+        val r = runAction(ctx, "open_app", JSONObject().put("name", app))
+        val ms = System.currentTimeMillis() - t0
+        if (badResult(r)) {
+            Work.add("task", "qadam 1: open_app '$app' fail (${ms}ms) — model se poochh rahi hoon")
+            return false
+        }
+        addStep(t, "1. open_app $app (bina model, ${ms}ms)")
+        Work.add("task", "qadam 1: open_app '$app' ${ms}ms (bina model)")
+        return true
+    }
+
     private fun loop(ctx: Context, t: Task) {
         val hist = ArrayList<String>()
         var needLook = false
@@ -246,6 +295,7 @@ $facts"""
         var same = 0
         var badLlm = 0
         var blankScreen = 0
+        var fastTried = false
         for (step in 1..MAX_STEPS) {
             if (stopFlag) { finish(ctx, t, "stopped", "user ne roka"); return }
             if (userPause) {
@@ -258,7 +308,15 @@ $facts"""
             }
             val svc = SaraAccessibilityService.inst
             if (svc == null) { finish(ctx, t, "failed", "Accessibility band ho gayi"); return }
+
+            // (b) bina model: "open <app>" goal ho to seedha intent se kholo
+            if (step == 1 && !fastTried) { fastTried = true; fastOpen(ctx, t) }
+
+            var tRead = 0L; var tModel = 0L; var tAct = 0L; var tSettle = 0L
+            var prov = "Gemini"
+            val tr0 = System.currentTimeMillis()
             val screen = svc.readScreen()
+            tRead = System.currentTimeMillis() - tr0
             if (screen.startsWith("screen padh nahi paa rahi")) {
                 blankScreen++
                 if (blankScreen >= 4) {
@@ -270,53 +328,103 @@ $facts"""
             blankScreen = 0
             val itemCount = screen.count { it == '#' }
             var img: ByteArray? = null
-            if (needLook || itemCount < 8) { img = shot(svc); needLook = false }
+            // (c) screenshot sirf tab jab accessibility list kam ho (custom/WebView/game) ya look maanga ho
+            if (needLook || itemCount < 6) { img = shot(svc); needLook = false }
             val noteText = synchronized(notes) { notes.joinToString("\n") }
             val user = "GOAL: ${t.goal}\nSTEP: $step/$MAX_STEPS\nNOTES:\n${noteText.ifEmpty { "(none)" }}\nRECENT STEPS:\n${hist.takeLast(10).joinToString("\n").ifEmpty { "(none)" }}\n" +
                 (if (same >= 2) "WARNING: same action repeated $same times without change. Try a different approach.\n" else "") +
                 "SCREEN NOW:\n$screen\nNext action JSON:"
             val model = Store.s("agentmodel", Llm.DEFAULT_TEXT_MODEL).ifEmpty { Llm.DEFAULT_TEXT_MODEL }
-            val raw = Llm.ask(system(), listOf(Pair("user", user)), 1800, true, img, model)
+            val tm0 = System.currentTimeMillis()
+            var raw: String? = null
+            if (img != null) {
+                raw = Llm.ask(system(), listOf(Pair("user", user)), 1800, true, img, model, budgetMs = 25_000L)
+                prov = "Gemini (vision)"
+                if (raw == null) {
+                    raw = try { Router.ask("plan", system(), user, 1800, json = true) } catch (_: Throwable) { null }
+                    if (raw != null) prov = Router.last.ifBlank { "fallback" } + " (bina tasveer)"
+                }
+            } else {
+                raw = Llm.ask(system(), listOf(Pair("user", user)), 1800, true, null, model, budgetMs = 20_000L)
+                prov = "Gemini"
+                if (raw == null) {
+                    // (d) Gemini fail/limit: doosre provider (OpenRouter/Grok/Extra) se wahi sawal
+                    raw = try { Router.ask("plan", system(), user, 1800, json = true) } catch (_: Throwable) { null }
+                    if (raw != null) prov = Router.last.ifBlank { "fallback" }
+                }
+            }
+            tModel = System.currentTimeMillis() - tm0
             if (raw == null) {
                 badLlm++
                 addStep(t, "AI jawab nahi de saka (${Llm.lastError.take(80)}), dobara koshish")
+                Work.add("task", "qadam $step", "padha ${tRead}ms, model ${tModel}ms ($prov) FAIL, action 0ms, settle 0ms")
                 if (badLlm >= 5) { finish(ctx, t, "failed", "Gemini se jawab nahi aa raha: ${Llm.lastError.take(100)}"); return }
-                sleep(2500L * badLlm)
+                sleep(1500L * badLlm)
                 continue
             }
             val j = parse(raw)
             if (j == null) { badLlm++; addStep(t, "JSON samajh nahi aaya"); if (badLlm >= 5) { finish(ctx, t, "failed", "AI ka format kharab"); return }; continue }
             badLlm = 0
-            val action = j.optString("action").trim()
-            val args = j.optJSONObject("args") ?: JSONObject()
             val thought = j.optString("thought").take(120)
-            when (action) {
-                "done" -> { addStep(t, "$step. DONE: ${args.optString("summary")}"); finish(ctx, t, "done", args.optString("summary").ifBlank { "kaam poora" }); return }
-                "fail" -> { addStep(t, "$step. FAIL: ${args.optString("reason")}"); finish(ctx, t, "failed", args.optString("reason").ifBlank { "nahi ho saka" }); return }
-                "need_user" -> {
-                    hist.add("$step. need_user")
-                    if (!waitUser(ctx, t, args.optString("message").ifBlank { "Madad chahiye" })) { finish(ctx, t, "stopped", "user ne roka"); return }
-                    same = 0
-                    continue
+
+            // 1-4 actions ek hi jawab se; jab tak screen na badle chalao
+            val plan = ArrayList<Pair<String, JSONObject>>()
+            val acts = j.optJSONArray("actions")
+            if (acts != null) {
+                for (i in 0 until minOf(acts.length(), 4)) {
+                    val o = acts.optJSONObject(i) ?: continue
+                    val an = o.optString("action").trim()
+                    if (an.isNotEmpty()) plan.add(Pair(an, o.optJSONObject("args") ?: JSONObject()))
                 }
-                "note" -> {
-                    synchronized(notes) { notes.add(args.optString("text").take(300)) }
-                    hist.add("$step. note")
-                    addStep(t, "$step. note: ${args.optString("text").take(80)}")
-                    continue
-                }
-                "look" -> { needLook = true; hist.add("$step. look"); continue }
-                "" -> { addStep(t, "$step. khali action"); continue }
+            } else {
+                val an = j.optString("action").trim()
+                if (an.isNotEmpty()) plan.add(Pair(an, j.optJSONObject("args") ?: JSONObject()))
             }
-            val sig = action + args.toString()
-            same = if (sig == lastSig) same + 1 else 0
-            lastSig = sig
-            if (same >= 6) { finish(ctx, t, "failed", "Ek hi jagah atak gayi (${action})"); return }
-            addStep(t, "$step. $action ${args.toString().take(90)}" + (if (thought.isNotEmpty()) "  # $thought" else ""))
-            val result = runAction(ctx, action, args)
-            hist.add("$step. $action ${args.toString().take(80)} -> ${result.take(140).replace('\n', ' ')}")
-            sleep(500)
+            if (plan.isEmpty()) { addStep(t, "$step. khali action"); continue }
+
+            for ((idx, p) in plan.withIndex()) {
+                if (stopFlag) { finish(ctx, t, "stopped", "user ne roka"); return }
+                val action = p.first
+                val args = p.second
+                when (action) {
+                    "done" -> { addStep(t, "$step. DONE: ${args.optString("summary")}"); finish(ctx, t, "done", args.optString("summary").ifBlank { "kaam poora" }); return }
+                    "fail" -> { addStep(t, "$step. FAIL: ${args.optString("reason")}"); finish(ctx, t, "failed", args.optString("reason").ifBlank { "nahi ho saka" }); return }
+                    "need_user" -> {
+                        hist.add("$step. need_user")
+                        if (!waitUser(ctx, t, args.optString("message").ifBlank { "Madad chahiye" })) { finish(ctx, t, "stopped", "user ne roka"); return }
+                        same = 0; break
+                    }
+                    "note" -> {
+                        synchronized(notes) { notes.add(args.optString("text").take(300)) }
+                        hist.add("$step. note")
+                        addStep(t, "$step. note: ${args.optString("text").take(80)}")
+                        continue
+                    }
+                    "look" -> { needLook = true; hist.add("$step. look"); addStep(t, "$step. look"); break }
+                    "" -> continue
+                }
+                val sig = action + args.toString()
+                same = if (sig == lastSig) same + 1 else 0
+                lastSig = sig
+                if (same >= 6) { finish(ctx, t, "failed", "Ek hi jagah atak gayi (${action})"); return }
+                val extra = if (idx == 0) "" else " [batch ${idx + 1}/${plan.size}]"
+                addStep(t, "$step. $action ${args.toString().take(90)}$extra" + (if (thought.isNotEmpty()) "  # $thought" else ""))
+                val before = svc.snapFast()
+                val ev = svc.evCount
+                val ta0 = System.currentTimeMillis()
+                val result = runAction(ctx, action, args)
+                tAct += System.currentTimeMillis() - ta0
+                hist.add("$step. $action ${args.toString().take(80)} -> ${result.take(140).replace('\n', ' ')}")
+                if (badResult(result)) break
+                // (e) fixed sleep nahi: screen badli to foran ruk jao, warna max 1.5s
+                val ts0 = System.currentTimeMillis()
+                val changed = svc.waitChange(before, ev, 1500)
+                tSettle += System.currentTimeMillis() - ts0
+                if (changed) break
+            }
+            Work.add("task", "qadam $step", "padha ${tRead}ms, model ${tModel}ms ($prov), action ${tAct}ms, settle ${tSettle}ms")
         }
         finish(ctx, t, "failed", "$MAX_STEPS step mein poora nahi hua")
     }
+
 }

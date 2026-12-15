@@ -110,9 +110,12 @@ object Actions {
                 "long_press" -> done(if (svc == null) NOSVC else { val t = a.optString("text"); verified(svc, "long press '$t'", false) { _ -> svc.longClickText(t) } })
                 "tap" -> done(if (svc == null) NOSVC else { val x = a.optDouble("x", 0.5).toFloat(); val y = a.optDouble("y", 0.5).toFloat(); verified(svc, "tap (${(x * 100).toInt()}%, ${(y * 100).toInt()}%)", true) { _ -> svc.tap(x, y) } })
                 "wait" -> {
-                    val ms = (a.optDouble("seconds", 1.0) * 1000).toLong().coerceIn(200L, 15000L)
-                    Thread.sleep(ms)
-                    done("waited")
+                    val ms = (a.optDouble("seconds", 1.0) * 1000).toLong().coerceIn(200L, 7000L)
+                    if (svc == null) { Thread.sleep(ms); done("waited") } else {
+                        val before = svc.snapFast(); val ev = svc.evCount
+                        val changed = svc.waitChange(before, ev, ms)
+                        done(if (changed) "screen badal gayi (intezaar khatam)" else "waited")
+                    }
                 }
                 else -> done("unknown function")
             }
@@ -303,12 +306,12 @@ object Actions {
         val ev = svc.evCount
         val ok = attempt(false)
         if (!ok) return "$what NAHI hua: ${svc.lastClickNote.ifEmpty { "item nahi mila ya click nahi laga" }}. User ko 'ho gaya' mat kaho; read_screen karke dobara dekho."
-        if (svc.waitChange(before, ev, 1100)) return "$what kiya, screen badal gayi (kaam hua). Ab read_screen se agla qadam dekho."
+        if (svc.waitChange(before, ev, 1500)) return "$what kiya, screen badal gayi (kaam hua). Ab read_screen se agla qadam dekho."
         // dobara sirf tab jab dobara dabana bekhatar ho (toggle / send / delete jaise button par kabhi nahi)
         if (svc.lastClickPath == "action" && !svc.lastClickCheckable && !risky.containsMatchIn(svc.lastClickLabel)) {
             val ev2 = svc.evCount
             val ok2 = attempt(true)
-            if (ok2 && svc.waitChange(before, ev2, 900)) return "$what kiya (asli ungli-tap se), screen badal gayi."
+            if (ok2 && svc.waitChange(before, ev2, 1200)) return "$what kiya (asli ungli-tap se), screen badal gayi."
         }
         return "WARNING: $what bheja par screen NAHI badli, shayad click nahi laga ya app ko waqt chahiye. User ko 'ho gaya' mat kaho. wait(1) ke baad see_screen karo, ya click_visual(description) try karo, ya doosra text/button chuno."
     }
@@ -320,7 +323,7 @@ object Actions {
         val before = svc.snap()
         val ev = svc.evCount
         if (!svc.tapPx(f.x, f.y)) return "tap nahi chala: ${svc.lastClickNote.ifEmpty { "gesture fail" }}"
-        val changed = svc.waitChange(before, ev, 1200)
+        val changed = svc.waitChange(before, ev, 1500)
         val rs = svc.realSize()
         val pos = "(${(f.x / rs.x * 100).toInt()}%, ${(f.y / rs.y * 100).toInt()}%)"
         return if (changed) "'${f.label}' par tap kiya $pos, screen badal gayi."
