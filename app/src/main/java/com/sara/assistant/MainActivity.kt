@@ -215,6 +215,7 @@ class MainActivity : Activity(), Brain.UI {
         "advanced" -> "Advanced"
         "diag" -> "Diagnostics"
         "openrouter" -> "OpenRouter API"
+        "keys" -> "API Keys"
         "language" -> "Language"
         "voice" -> "Voice"
         "themes" -> "Themes"
@@ -454,7 +455,7 @@ class MainActivity : Activity(), Brain.UI {
     }
 
     private var gridMode = false
-    private val jGridPages = setOf("hub_brain", "hub_voice", "voicepage", "hub_conn", "hub_look", "hub_mods", "set_phone", "set_priv", "about")
+    private val jGridPages = setOf("hub_brain", "hub_voice", "voicepage", "hub_conn", "hub_look", "hub_mods", "set_phone", "set_priv", "about", "keys")
 
     private fun screen(): View {
         gridMode = jOn() && cur in jGridPages
@@ -499,6 +500,7 @@ class MainActivity : Activity(), Brain.UI {
         "advanced" -> advanced()
         "diag" -> diagScreen()
         "openrouter" -> openRouterScreen()
+        "keys" -> keysPage()
         "tasks" -> tasksScreen()
         "set_ai" -> setAi()
         "set_char" -> setChar()
@@ -1363,12 +1365,12 @@ class MainActivity : Activity(), Brain.UI {
     private fun appVersion(): String = try { packageManager.getPackageInfo(packageName, 0).versionName ?: "" } catch (_: Exception) { "" }
 
     private fun hubBrain(): View {
-        val keySet = Store.s("key").isNotBlank(); val orSet = Store.s("or_key").isNotBlank()
         val reports = try { java.io.File(Store.dir(), "research").listFiles()?.size ?: 0 } catch (_: Exception) { 0 }
         return sectionsView(listOf(
             "API KEYS" to listOf(
-                Row("key", "Gemini API Key", if (keySet) "Saved **** ${Store.s("key").takeLast(4)}" else "Pehle yahan key daalo", badge = onOff(keySet), act = { keyDialog() }),
-                Row("brain", "OpenRouter API Key", if (orSet) "Saved (models khud analyze hote hain)" else "Optional: zyada models ke liye", badge = onOff(orSet), act = { go("openrouter") })),
+                Row("key", "Gemini API Key", Keys.gemText(), badge = onOff(Keys.gemSet()), act = { keyDialog() }),
+                Row("brain", "OpenRouter API Key", Keys.orText(), badge = onOff(Keys.orSet()), act = { openRouterKeyDialog() }),
+                Row("bolt", "API Keys manager (test + limits)", "Dono keys ek jagah: Key Test, model ka haal, limit flags saaf", act = { go("keys") })),
             "MODELS (WEBSITE / APP / RESEARCH)" to listOf(
                 Row("brain", "Models ki list", "Gemini ${Router.count("gem")} | OpenRouter ${Router.count("or")}  (tap = dobara analyze)", act = {
                     toast("Dono keys se models analyze ho rahe hain...")
@@ -1455,12 +1457,12 @@ class MainActivity : Activity(), Brain.UI {
 
     private fun setAi(): View = sectionsView(listOf(
         "GEMINI" to listOf(
-            Row("key", "Gemini API Key", if (Store.s("key").isBlank()) "Save nahi hai | Paste / Test / Save" else "Saved **** ${Store.s("key").takeLast(4)}", act = { keyDialog() }),
+            Row("key", "Gemini API Key", Keys.gemText(), badge = onOff(Keys.gemSet()), act = { keyDialog() }),
             Row("globe", "Language", Store.s("lang", "Urdu"), act = { chooseSetting("Language", "lang", "Urdu", listOf("Urdu", "Hinglish", "Hindi", "English"), "Urdu") }),
             Row("lock", "Language Lock", "Hamesha isi zabaan mein jawab", sw = Store.b("langlock", false), onSw = { Store.put("langlock", it) }),
             Row("chat", "Reply style", Store.s("style", "Short"), act = { go("chatpref") })),
         "OPENROUTER" to listOf(
-            Row("globe", "OpenRouter API Key", if (Store.s("or_key").isBlank()) "Save nahi hai" else "Saved **** ${Store.s("or_key").takeLast(4)}", act = { openRouterKeyDialog() }),
+            Row("globe", "OpenRouter API Key", Keys.orText(), badge = onOff(Keys.orSet()), act = { openRouterKeyDialog() }),
             Row("grid", "OpenRouter Model", Store.s("or_model", "openai/gpt-4o-mini"), act = {
                 ask("OpenRouter model ID", Store.s("or_model", "openai/gpt-4o-mini")) { if (it.isNotBlank()) Store.put("or_model", it.trim()); render(false) }
             }),
@@ -2210,8 +2212,7 @@ class MainActivity : Activity(), Brain.UI {
         dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             val key = e.text.toString().trim()
             if (key.isBlank()) { res.text = "API key khali hai."; return@setOnClickListener }
-            Store.put("key", key)
-            Router.onKeyChanged()   // purani key ke cooldown / dead / roz-ki-limit / search-quota flags saaf
+            Keys.saveGem(key)          // save + Router.onKeyChanged() (purane limit/cooldown flags saaf)
             Router.refreshAsync { r -> runOnUiThread { toast("Gemini key save + limits reset: $r") } }
             dlg.dismiss()
             render()
@@ -2225,6 +2226,70 @@ class MainActivity : Activity(), Brain.UI {
         Row("bolt", "Test connection", "Checks authenticated model access", act = { testOpenRouter(Store.s("or_key")) }),
         Row("info", "Info", "OpenRouter typed AI Chat is used when Text Chat Engine is set to OpenRouter. Live voice, camera analysis and phone-control tools continue to use Gemini Live.")
     ), compact = true)
+
+    // ---------------- API keys manager (sab kuch ek jagah, Keys.kt) ----------------
+    /** Aakhri "Key Test" ke nateeje (is page par rehte hain) */
+    private var keyTest: List<Keys.Res>? = null
+
+    private fun keysPage(): View {
+        val sections = ArrayList<Pair<String, List<Row>>>()
+        sections.add("API KEYS (ek hi jagah)" to listOf(
+            Row("key", "Gemini key", Keys.gemText(), badge = onOff(Keys.gemSet()), act = { keyDialog() }),
+            Row("globe", "OpenRouter key", Keys.orText(), badge = onOff(Keys.orSet()), act = { openRouterKeyDialog() })))
+
+        val t = ArrayList<Row>()
+        t.add(Row("bolt", "Key Test (ping)", "Gemini normal + Gemini web search + OpenRouter: ek ek chhoti call (thode tokens kharch honge)", act = { keyTestAll() }))
+        val res = keyTest
+        if (res == null) t.add(Row("info", "Abhi test nahi hua", "Upar wala button dabao: 3 test chalti hain (10-40 second)"))
+        else for (r in res) t.add(Row(if (r.ok) "check" else "circle", r.name,
+            (if (r.ok) "CHAL RAHA" else "FAIL") + (if (r.code > 0) " (HTTP ${r.code})" else "") + " — " + r.detail,
+            badge = onOff(r.ok), danger = !r.ok))
+        sections.add("KEY TEST" to t)
+
+        val lim = ArrayList<Row>()
+        lim.add(Row("refresh", "Limit flags saaf karo", "Cooldown / dead / roz-ki-limit / web-search quota flags foran saaf", act = {
+            toast(Keys.clearLimits()); keyTest = null; render(false)
+        }))
+        val health = try { Router.health() } catch (_: Throwable) { emptyList<Router.Health>() }
+        if (health.isEmpty()) lim.add(Row("info", "Model ka haal", "Abhi list khali hai — pehle key save karo"))
+        else for (h in health) lim.add(Row(
+            when (h.state) { "band" -> "circle"; "limit" -> "clock"; else -> "check" },
+            h.model, h.sub(),
+            badge = when (h.state) { "band" -> "BAND"; "limit" -> "LIMIT"; else -> "ON" },
+            danger = h.state == "band"))
+        sections.add("MODELS KA HAAL (jadwal)" to lim)
+
+        sections.add("KEYS AUR PRIVACY" to listOf(
+            Row("shield", "Phone par encrypted", "Gemini / OpenRouter key Android Keystore mein encrypt hoti hai. Screen par sirf aakhri 4 harf; log ya report mein poori key kabhi nahi."),
+            Row("trash", "Gemini key hatao", "Sirf tab jab aap khud chahein (key ke baghair SARA jawab nahi degi)", danger = true, act = { askClearKey(true) }),
+            Row("trash", "OpenRouter key hatao", "Optional key hatao (SARA phir sirf Gemini par chalegi)", danger = true, act = { askClearKey(false) })))
+        return sectionsView(sections)
+    }
+
+    private fun askClearKey(gem: Boolean) {
+        AlertDialog.Builder(this).setTitle(if (gem) "Gemini key hatana hai?" else "OpenRouter key hatana hai?")
+            .setMessage("Key phone se hata di jayegi. Baad mein phir se paste kar sakte ho.")
+            .setPositiveButton("Hatao") { _, _ ->
+                if (gem) Keys.clearGem() else Keys.clearOr()
+                keyTest = null; toast(if (gem) "Gemini key hata di" else "OpenRouter key hata di"); render(false)
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun keyTestAll() {
+        if (!Keys.gemSet() && !Keys.orSet()) { toast("Pehle koi key save karo"); return }
+        val dlg = AlertDialog.Builder(this).setTitle("Key Test (ping)")
+            .setMessage("Gemini normal, Gemini + web search aur OpenRouter par ek ek chhoti call ja rahi hai...")
+            .setNegativeButton("Band", null).create()
+        dlg.show()
+        Thread {
+            val r: List<Keys.Res> = try { Keys.testAll() } catch (e: Exception) { ArrayList<Keys.Res>() }
+            hd.post {
+                keyTest = r
+                try { if (dlg.isShowing) dlg.dismiss() } catch (_: Exception) { }
+                if (!isFinishing) { render(false); toast("Key Test: ${r.count { it.ok }}/${r.size} chal rahe") }
+            }
+        }.start()
+    }
 
     private fun openRouterKeyDialog() {
         val box = lin().apply { setPadding(dp(20), dp(8), dp(20), 0) }
@@ -2268,8 +2333,7 @@ class MainActivity : Activity(), Brain.UI {
         dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             val key = e.text.toString().trim()
             if (key.isBlank()) { res.text = "API key khali hai."; return@setOnClickListener }
-            Store.put("or_key", key)
-            Router.onKeyChanged()   // purani key ke cooldown / dead / limit flags saaf
+            Keys.saveOr(key)           // save + Router.onKeyChanged()
             Router.refreshAsync { r -> runOnUiThread { toast("OpenRouter key analyze + save: $r") } }
             dlg.dismiss()
             render()

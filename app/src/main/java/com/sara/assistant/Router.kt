@@ -142,6 +142,66 @@ object Router {
     /** Is thread ka aakhri jawab web search ke baghair tha? */
     fun searchWasSkipped(): Boolean = skipNow.get() == true
 
+    /** Cooldown / dead / roz-ki-limit / search-quota flags saaf (memory). Key badalne par khud bhi chalta hai. */
+    fun clearLimits(): String {
+        cool.clear(); dead.clear()
+        Llm.lastDaily = false; Llm.lastSearchBlocked = false; Llm.lastError = ""
+        lastError = ""; lastSearchSkipped = false
+        return "Limit / cooldown flags saaf ho gaye (ab dobara koshish hogi)"
+    }
+
+    /** Har model ka haal: "chal raha" / "limit" / "band" aur (limit mein) kab tak. */
+    class Health(val model: String, val state: String, val until: Long, val why: String) {
+        fun sub(): String {
+            val left = until - System.currentTimeMillis()
+            val whenTxt = when {
+                left <= 0L -> ""
+                left < 60_000L -> "~1 minute"
+                left < 3600_000L -> "~" + (left / 60_000L) + " minute"
+                else -> "~" + (left / 3600_000L) + " ghante"
+            }
+            return when (state) {
+                "band" -> "Band (404 / model nahi mila) — is session mein try nahi hoga"
+                "limit" -> "Limit/cooldown" + (if (whenTxt.isNotBlank()) ": $whenTxt baqi" else "") + (if (why.isNotBlank()) " | $why" else "")
+                else -> "Chal raha (koi cooldown nahi)"
+            }
+        }
+    }
+
+    /** Jadwal ke liye: SARA jin models ko abhi use karti hai, un ka haal. */
+    fun health(): List<Health> {
+        load()
+        val now = System.currentTimeMillis()
+        val ranked = try { rank("fast") } catch (_: Throwable) { emptyList<M>() }
+        var all: List<M> = ranked.filter { it.prov == "gem" }.take(6) + ranked.filter { it.prov == "or" }.take(3)
+        if (all.isEmpty()) {
+            if (Store.s("key").isNotBlank()) all = listOf(
+                M(Llm.DEFAULT_TEXT_MODEL, "gem", 0, 0, false),
+                M("gemini-pro-latest", "gem", 0, 0, false),
+                M("gemini-flash-lite-latest", "gem", 0, 0, false))
+            val dm = Store.s("or_model", "")
+            if (Store.s("or_key").isNotBlank() && dm.isNotBlank()) all = all + M(dm, "or", 0, 0, true)
+        }
+        val out = ArrayList<Health>()
+        for (m in all) {
+            val c1 = cool[ckOf(m, false)] ?: 0L
+            val c2 = cool[ckOf(m, true)] ?: 0L
+            val until = maxOf(c1, c2)
+            val state = when {
+                m.shown in dead -> "band"
+                until > now -> "limit"
+                else -> "chal raha"
+            }
+            val why = when {
+                c2 > c1 -> "web search ka quota"
+                c1 > now -> "normal call"
+                else -> ""
+            }
+            out.add(Health(m.shown, state, if (until > now) until else 0L, why))
+        }
+        return out
+    }
+
     fun summary(): String {
         load()
         val g = cache.count { it.prov == "gem" }; val o = cache.count { it.prov == "or" }
