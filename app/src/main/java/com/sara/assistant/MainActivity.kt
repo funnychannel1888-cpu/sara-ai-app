@@ -1429,6 +1429,7 @@ class MainActivity : Activity(), Brain.UI {
             Row("user", "Character Library", "Sab characters", act = { go("characters") }),
             Row("sliders", "Adjust Character", "Zoom, jagah, hont aur background", act = { go("charedit") }),
             Row("sparkle", "Naya Jarvis dashboard (landscape 16:9)", "ON = naya landscape dashboard. OFF = purana portrait SARA home", sw = Store.b("jarvis", true), onSw = { Store.put("jarvis", it); render(false) }),
+            Row("monitor", "Live browser (Live Workspace)", "ON = Live Workspace card ke andar SARA ka apna browser. OFF = purani Live Workspace jaisi thi", sw = Store.b("livebrowser", true), onSw = { Store.put("livebrowser", it); jLiveTab = "live"; jLiveSig = ""; render(false) }),
             Row("user", "Dashboard ka naam", brand(), act = { ask("Dashboard ka naam (khali = Mehar Jarvis AI)", Store.s("brand")) { Store.put("brand", it.trim()); render(false) } }),
             Row("sparkle", "Purana (Classic) dashboard", "Sirf tab jab Jarvis dashboard OFF ho: purana blonde character wala home", sw = Store.b("classic", false), onSw = { Store.put("classic", it); render(false) })),
         "LOOK" to listOf(
@@ -2509,6 +2510,16 @@ class MainActivity : Activity(), Brain.UI {
     private var jLiveSub: TextView? = null
     private var jLiveBar: BarView? = null
     private var jTaskList: LinearLayout? = null
+    // v9.21 live browser
+    private var jNowTxt: TextView? = null
+    private var jLiveStatusBox: LinearLayout? = null
+    private var jLiveWebBox: FrameLayout? = null
+    private var jLiveLiveBtn: TextView? = null
+    private var jLiveWebBtn: TextView? = null
+    private var jLiveTab = "live"
+    private var jLiveSig = ""
+    private var jLiveSeen = 0L
+    private var jLiveFullOpen = false
 
     private val jTick = object : Runnable {
         override fun run() {
@@ -2522,6 +2533,7 @@ class MainActivity : Activity(), Brain.UI {
         jSys = null; jSes = null; jNet = null; jApiV = null; jApiBar = null; jRamV = null; jRamBar = null
         jConn = null; jDot = null; jModel = null; jSub = null; jMicHolder = null
         jLiveTitle = null; jLiveSub = null; jLiveBar = null; jTaskList = null; jTaskSig = ""; jMicOn = Brain.active
+        jNowTxt = null; jLiveStatusBox = null; jLiveWebBox = null; jLiveLiveBtn = null; jLiveWebBtn = null; jLiveSig = ""
     }
 
     private fun jPanel(r: Float = 14f): android.graphics.drawable.Drawable =
@@ -2823,6 +2835,12 @@ class MainActivity : Activity(), Brain.UI {
         val col = lin()
         // --- Live Workspace ---
         val lw = lin().apply { background = jPanel(14f); setPadding(jp(8f) + jIn(), jp(6f) + jIn(), jp(8f) + jIn(), jp(6f) + jIn()) }
+        // v9.21: card ke upar ek line - abhi kya ho raha hai (jRefresh har 1.5 s par update karta hai)
+        jNowTxt = jt("Abhi: ...", 9f, 0xFFB9B3DA.toInt()).apply {
+            maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(jp(2f), 0, jp(2f), jp(3f))
+        }
+        lw.put(jNowTxt!!, -1, -2)
         val h = lin(false).apply { gravity = Gravity.CENTER_VERTICAL }
         h.put(iv("monitor", 0xFFC4A1FF.toInt()), jp(14f), jp(14f), r = 5)
         h.put(jt("Live Workspace", 12f, jWhite, true).apply { maxLines = 1 }, 0, -2, 1f)
@@ -2838,16 +2856,50 @@ class MainActivity : Activity(), Brain.UI {
         for (c in intArrayOf(0xFFFF5F57.toInt(), 0xFFFEBC2E.toInt(), 0xFF28C840.toInt())) strip.put(View(this).apply { background = jOval(c) }, jp(5f), jp(5f), r = 3)
         strip.put(jt("sara.local / live", 8f, 0xFFB9B3DA.toInt()).apply { maxLines = 1; setPadding(jp(6f), 0, 0, 0) }, 0, -2, 1f)
         card.put(strip)
+        // v9.21: Live Workspace ke andar SARA ka apna browser (tab + Poori screen). OFF = bilkul purana look.
+        if (liveBrowserOn()) {
+            val tabs = lin(false).apply {
+                gravity = Gravity.CENTER_VERTICAL; isClickable = true
+                setPadding(0, jp(4f), 0, 0)
+            }
+            val lb = jt("Live status", 8f, jWhite, true).apply {
+                gravity = Gravity.CENTER; setPadding(jp(6f), jp(3f), jp(6f), jp(3f)); isClickable = true
+                setOnClickListener { jLiveTab = "live"; jLiveSig = ""; jLivePaint() }
+            }
+            val wb = jt("SARA browser", 8f, jWhite, true).apply {
+                gravity = Gravity.CENTER; setPadding(jp(6f), jp(3f), jp(6f), jp(3f)); isClickable = true
+                setOnClickListener { jLiveTab = "web"; jLiveSig = ""; jLivePaint() }
+            }
+            jLiveLiveBtn = lb; jLiveWebBtn = wb
+            tabs.put(lb, 0, -2, 1f, r = 3)
+            tabs.put(wb, 0, -2, 1f, r = 3)
+            tabs.put(jt("Poori screen", 8f, 0xFFC4A1FF.toInt(), true).apply {
+                gravity = Gravity.CENTER; background = jPillBg(8f, jCyan)
+                setPadding(jp(6f), jp(3f), jp(6f), jp(3f)); isClickable = true
+                setOnClickListener { openLiveFull() }
+            }, -2, -2, l = 3)
+            card.put(tabs, t = 3)
+        } else {
+            jLiveLiveBtn = null; jLiveWebBtn = null
+        }
+        val stBox = lin()
+        jLiveStatusBox = stBox
         val ttr = lin(false).apply { gravity = Gravity.CENTER_VERTICAL }
         ttr.put(View(this).apply { background = jOval(jGreen) }, jp(7f), jp(7f), r = 5)
         jLiveTitle = jt("Agent idle", 10.5f, jWhite, true).apply { maxLines = 1 }
         ttr.put(jLiveTitle!!, 0, -2, 1f)
         ttr.put(SpinnerView(this, 0xFFC4A1FF.toInt()), jp(15f), jp(15f))
-        card.put(ttr, t = 4)
+        stBox.put(ttr, t = 4)
         jLiveSub = jt("", 9.5f, 0xFFD0CBEE.toInt()).apply { maxLines = 4; ellipsize = android.text.TextUtils.TruncateAt.END }
-        card.put(jLiveSub!!, t = 3)
+        stBox.put(jLiveSub!!, t = 3)
         jLiveBar = BarView(this, jViolet)
-        card.put(jLiveBar!!, -1, jp(3f), t = 4)
+        stBox.put(jLiveBar!!, -1, jp(3f), t = 4)
+        card.put(stBox)
+        if (liveBrowserOn()) {
+            val wbBox = FrameLayout(this).apply { visibility = View.GONE }
+            jLiveWebBox = wbBox
+            card.put(wbBox, -1, 0, 1f, t = 3)
+        } else jLiveWebBox = null
         cf.addView(WaveBgView(this), FrameLayout.LayoutParams(-1, jp(46f), Gravity.BOTTOM))
         cf.addView(card, FrameLayout.LayoutParams(-1, -1))
         lw.put(cf, -1, 0, 1f, t = 4)
@@ -2895,7 +2947,102 @@ class MainActivity : Activity(), Brain.UI {
         }, 0, -2, 1f)
         tp.put(br, -1, -2, t = 4)
         col.put(tp, -1, 0, 6f, t = 4)
+        jLivePaint()
         return col
+    }
+
+    // ---------- v9.21: Live Workspace ka SARA browser ----------
+    private fun liveBrowserOn(): Boolean = Store.b("livebrowser", true)
+
+    /** WebView ko card ke andar rakho (ek hi instance, page state kabhi nahi khota) */
+    private fun jLiveAttach() {
+        val holder = jLiveWebBox ?: return
+        if (!liveBrowserOn() || jLiveTab != "web" || jLiveFullOpen) return
+        try {
+            if (!LiveBrowser.hasPage()) {
+                val cur = if (holder.childCount > 0) holder.getChildAt(0) else null
+                if (cur !is TextView) {
+                    holder.removeAllViews()
+                    holder.addView(jt("Abhi koi site nahi khuli.\nSARA se kaho: \"YouTube kholo\" - site yahan live dikhegi.", 8.5f, jMut).apply {
+                        gravity = Gravity.CENTER; setPadding(jp(6f), jp(10f), jp(6f), jp(10f))
+                    }, FrameLayout.LayoutParams(-1, -1))
+                }
+                return
+            }
+            val w = LiveBrowser.view(this)
+            if (w.parent !== holder) {
+                (w.parent as? android.view.ViewGroup)?.removeView(w)
+                holder.removeAllViews()
+                holder.addView(w, FrameLayout.LayoutParams(-1, -1))
+            }
+        } catch (_: Throwable) { }
+    }
+
+    /** tab / visibility / button rang set karo */
+    private fun jLivePaint() {
+        val on = liveBrowserOn()
+        jLiveLiveBtn?.background = jPillBg(8f, if (jLiveTab == "web") 0xFF3A3560.toInt() else jViolet)
+        jLiveWebBtn?.background = jPillBg(8f, if (jLiveTab == "web") jViolet else 0xFF3A3560.toInt())
+        jLiveStatusBox?.visibility = if (on && jLiveTab == "web") View.GONE else View.VISIBLE
+        jLiveWebBox?.visibility = if (on && jLiveTab == "web") View.VISIBLE else View.GONE
+        jLiveSig = jLiveTab + "|" + on
+        jLiveAttach()
+    }
+
+    /** "Abhi: ..." - Tasks.current / Work.events / SARA ka browser */
+    private fun jNowLine(): String {
+        val c = Tasks.current
+        if (Tasks.running && c != null) {
+            val st = try { synchronized(c.steps) { c.steps.lastOrNull() } } catch (_: Throwable) { null }
+            if (!st.isNullOrBlank()) return "Abhi: " + st.trim().take(70)
+            return "Abhi: task shuru ho raha hai"
+        }
+        if (LiveBrowser.openedAt > 0L && LiveBrowser.hasPage() &&
+            System.currentTimeMillis() - LiveBrowser.openedAt < 300_000L) {
+            val l = LiveBrowser.label()
+            if (l.isNotBlank()) return "Abhi: $l khol rahi hoon"
+        }
+        val ev = try { Work.events().lastOrNull() } catch (_: Throwable) { null }
+        if (ev != null && ev.title.isNotBlank() && System.currentTimeMillis() - ev.t < 120_000L)
+            return "Abhi: " + ev.title.take(70)
+        return "Abhi: koi kaam nahi chal raha"
+    }
+
+    /** "Poori screen" - wahi WebView bade dialog mein. Band karne par wapas card mein (page wahin). */
+    private fun openLiveFull() {
+        if (!liveBrowserOn()) return
+        if (!LiveBrowser.hasPage()) { toast("Pehle koi site khulne do"); return }
+        var dlg: AlertDialog? = null
+        try {
+            val w = LiveBrowser.view(this)
+            val holder = FrameLayout(this).apply { setBackgroundColor(0xFF06040F.toInt()) }
+            val col = lin()
+            val bar = lin(false).apply {
+                gravity = Gravity.CENTER_VERTICAL; background = jPillBg(10f, jViolet)
+                setPadding(jp(8f), jp(5f), jp(8f), jp(5f))
+            }
+            bar.put(jt("SARA Browser", 10f, jWhite, true), 0, -2, 1f)
+            bar.put(jt("\u2715  Band karo", 9.5f, jWhite, true).apply {
+                background = jPillBg(8f, jCyan); setPadding(jp(9f), jp(4f), jp(9f), jp(4f)); isClickable = true
+                setOnClickListener { try { dlg?.dismiss() } catch (_: Throwable) { } }
+            }, -2, -2, l = 6)
+            col.put(bar, -1, -2, b = 4)
+            (w.parent as? android.view.ViewGroup)?.removeView(w)
+            holder.addView(w, FrameLayout.LayoutParams(-1, -1))
+            col.put(holder, -1, 0, 1f)
+            val d = AlertDialog.Builder(this).setView(col).create()
+            dlg = d
+            d.setOnDismissListener {
+                jLiveFullOpen = false
+                hd.post { jLivePaint() }
+            }
+            jLiveFullOpen = true
+            d.show()
+            d.window?.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
+        } catch (e: Throwable) {
+            jLiveFullOpen = false
+            toast("Poori screen nahi khul saki")
+        }
     }
 
     private fun jTaskRow(goal: String, badge: String, c: Int, active: Boolean, fr: Float?, id: Long): View {
@@ -2975,6 +3122,14 @@ class MainActivity : Activity(), Brain.UI {
         if (running) lines.add(synchronized(c!!.steps) { c.steps.lastOrNull() } ?: "shuru ho raha hai...")
         for (e in evs.takeLast(3).reversed()) lines.add(kindMark(e.kind) + " " + e.title)
         jLiveSub?.text = if (lines.isEmpty()) "Abhi koi activity nahi.\nVoice se kaho ya \"task: ...\" likho." else lines.take(4).joinToString("\n")
+        // v9.21: card ke upar "Abhi: ..." line + SARA ka apna browser (nayi site khulte hi browser tab)
+        jNowTxt?.text = jNowLine()
+        if (LiveBrowser.openedAt > 0L && LiveBrowser.openedAt != jLiveSeen) {
+            jLiveSeen = LiveBrowser.openedAt; jLiveTab = "web"; jLiveSig = ""
+        }
+        if (!liveBrowserOn()) { jLiveTab = "live"; jLiveSig = "" }
+        val bsig = jLiveTab + "|" + liveBrowserOn()
+        if (bsig != jLiveSig) { jLiveSig = bsig; jLivePaint() } else jLiveAttach()
         // task list
         val list = jTaskList
         if (list != null) {

@@ -471,6 +471,8 @@ object Actions {
 
     private fun openUrl(ctx: Context, url: String): String {
         val u = if (url.startsWith("http")) url else "https://$url"
+        // v9.21: LIVE BROWSER - SARA ki site dashboard ke Live Workspace card mein bhi dikhe (Chrome waisa hi khulta hai)
+        try { if (Store.b("livebrowser", true)) LiveBrowser.open(u) } catch (_: Throwable) { }
         val c = starter(ctx)
         try {
             c.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u)).setPackage("com.android.chrome").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

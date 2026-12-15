@@ -1,3 +1,11 @@
+# v9.21 - Live Workspace mein SARA ka apna browser (NOT tested on phone)
+- LiveBrowser.kt (naya): ek hi WebView jo app chalte waqt zinda rehta hai (dobara nahi banta, cookies/login yaad rehte hain). JavaScript ON, cookies ON. Functions: open(url), readText() (evaluateJavascript, ~900 ms ki had), readTextAsync(), currentUrl(), title(), label(), hasPage(). Sab UI thread par; nayi permission nahi (sirf INTERNET, jo pehle se thi).
+- MainActivity.kt: Live Workspace card ke upar nayi line "Abhi: ..." (jRefresh ke 1.5 s cycle se, Tasks.current / Work.events / browser se). Card ke andar do tab: "Live status" (purana Agent idle text, sub-lines, BarView, WaveBgView, "sara.local / live" strip - sab waisa hi) aur "SARA browser" (asli WebView). Nayi site khulte hi tab khud browser par chala jata hai. "Poori screen" button wahi WebView bade dialog mein kholta hai; band karne par page wahin ka wahin card mein wapas.
+- Settings > Look: naya switch "Live browser (Live Workspace)" (Store key `livebrowser`, default ON). OFF = purani Live Workspace bilkul pehle jaisi (koi tab/browser nahi).
+- Actions.kt: open_url / web_search (Tasks/Builder) site kholte waqt wahi URL LiveBrowser.open() se dashboard mein bhi dikhata hai. Chrome pehle ki tarah khulta rehta hai (task ka behaviour nahi badla).
+- Baqi kuch nahi chheda: package/signing/Mood.kt/Store keys/screens/animations sab waise.
+- Compile: is note ke waqt GitHub Actions `compile-check` ka natija dekha ja raha hai (neeche report mein bataya gaya hai). Phone par test baaki: Live Workspace mein site dikhna, tab switch, Poori screen se wapas aana, OFF karke purana look, login/cookies yaad rehna.
+
 # v9.20 - API limit fix for Website Studio / Builder (NOT compiled / NOT tested)
 - Router.kt: cooldown ab har Gemini model ka alag (pehle ek model par 429 aata to SAARE Gemini models 45 s band ho jate the, aur "pro" sab se pehle chunne ki wajah se flash tak baat pahunchti hi nahi thi). Roz ki limit / "limit: 0" par us model ko 3 ghante chhoda jata hai; sab model aise hon to foran saaf wajah ke saath ruk jata hai (4 s sone aur cool.clear() ka chakkar band).
 - Llm.kt: naya Llm.lastDaily (429 PerDay ya "limit: 0" pehchane).
