@@ -4,7 +4,7 @@
 - Settings > Look: naya switch "Live browser (Live Workspace)" (Store key `livebrowser`, default ON). OFF = purani Live Workspace bilkul pehle jaisi (koi tab/browser nahi).
 - Actions.kt: open_url / web_search (Tasks/Builder) site kholte waqt wahi URL LiveBrowser.open() se dashboard mein bhi dikhata hai. Chrome pehle ki tarah khulta rehta hai (task ka behaviour nahi badla).
 - Baqi kuch nahi chheda: package/signing/Mood.kt/Store keys/screens/animations sab waise.
-- Compile: is note ke waqt GitHub Actions `compile-check` ka natija dekha ja raha hai (neeche report mein bataya gaya hai). Phone par test baaki: Live Workspace mein site dikhna, tab switch, Poori screen se wapas aana, OFF karke purana look, login/cookies yaad rehna.
+- Compile: GitHub Actions `compile-check` GREEN (run 49447803945, `gradle assembleDebug` BUILD SUCCESSFUL). Phone par test baaki: Live Workspace mein site dikhna, tab switch, Poori screen se wapas aana, OFF karke purana look, login/cookies yaad rehna.
 
 # v9.20 - API limit fix for Website Studio / Builder (NOT compiled / NOT tested)
 - Router.kt: cooldown ab har Gemini model ka alag (pehle ek model par 429 aata to SAARE Gemini models 45 s band ho jate the, aur "pro" sab se pehle chunne ki wajah se flash tak baat pahunchti hi nahi thi). Roz ki limit / "limit: 0" par us model ko 3 ghante chhoda jata hai; sab model aise hon to foran saaf wajah ke saath ruk jata hai (4 s sone aur cool.clear() ka chakkar band).
