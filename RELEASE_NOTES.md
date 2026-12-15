@@ -8,7 +8,7 @@
 - Screen reading (bina screenshot, live accessibility — Gemini Overlay jaisa): `read_screen()` zyada items (110) / bara text / 1.8 s, `[input:FOCUS]` se pata chalta hai kaun sa field abhi likha ja raha hai, `find_on_screen()` ab `realSize()` use karta hai aur hint/contentDescription/text walk fallback se bhi dhoondta hai. Naya tool `watch_screen(seconds)` screen ke badalne ka intezaar karke taza numbered screen deta hai (screenshot nahi, koi vision quota kharch nahi).
 - Typing (`type_text` / `type_in`): `typeText()` ab focus ke liye koshish karta hai, focus na mile to field par asli tap karta hai, phir `SET_TEXT` / paste karta hai aur **sach mein check karta hai** ke text field mein aaya ya nahi. Fail hone par wajah (`lastTypeNote`) tool ke jawab mein aati hai aur SARA ko saaf mana kiya jata hai ke jhooth na bole "likh diya". Lamba text paste se. `focusField()` poora tree walk karke editable field dhoondta hai.
 - Vision.kt: JSON jawab ab code fence / extra text ke saath bhi parse hota hai; `see_screen` ka prompt behtar (cut-off/on-screen keyboard/loading spinner bhi batata hai). Purana tez raasta waisa hi (items zyada hon to vision call nahi).
-- Compile: GitHub Actions `compile-check` ka natija dekhein (is push ke baad). Phone par test baaki: chaar keys save/test, Extra key ka provider + free models, fallback, aur screen reading/typing.
+- Compile: GitHub Actions `compile-check` GREEN (run 49544975596, `gradle assembleDebug` BUILD SUCCESSFUL). Phone par test baaki: chaar keys save/test, Extra key ka provider + free models, fallback, aur screen reading/typing.
 
 
 # v9.23 - API Keys ka naya manager (ek hi jagah) (NOT tested on phone)
